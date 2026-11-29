@@ -146,7 +146,7 @@
     <!-- 底部說明列 -->
     <footer class="border-t border-slate-800/80 bg-slate-900/60 px-4 sm:px-8 py-4 text-xs text-slate-400">
         <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-            <span>💡 技巧：點擊單字列可展開/收合「多義辨析・片語延伸・字根字尾・例句」；開啟遮罩時點擊該列即可局部翻面。</span>
+            <span>💡 技巧：點擊單字列可展開/收合「多義辨析・及物/不及物標示・實際常用片語（無則隱藏）・字根字尾變化・例句」；開啟遮罩時點擊該列即可局部翻面。</span>
             <span>☁️ 已啟用 Supabase 雲端雙向同步 ＋ 本機離線快取（無網路時仍可正常閱讀與背誦）</span>
         </div>
     </footer>
@@ -157,7 +157,7 @@
             <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
                 <div>
                     <h2 class="text-lg font-bold text-white">輸入關鍵字單字 → 自動生成並同步雲端</h2>
-                    <p class="text-xs text-slate-400 mt-0.5">輸入英文單字（或片語），自動補齊詞性、多重意思、片語延伸、字根字尾與例句</p>
+                    <p class="text-xs text-slate-400 mt-0.5">輸入英文單字（或片語），自動辨識詞性（含及物 vt./不及物 vi.）、多重意思、真實搭配片語、字根字尾與例句</p>
                 </div>
                 <button onclick="closeQuickAddModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
             </div>
@@ -642,6 +642,46 @@
             }
         ];
 
+        const BUILTIN_LEXICON = {
+            "engage": {
+                pos: "vt. / vi. 及物・不及物動詞",
+                transitivity: "vt. 直接接人/注意力作受詞（吸引、僱用）；vi. 搭配 in（參與、從事）或 with（與……互動）",
+                senses: [
+                    "吸引、佔用（注意力、興趣）（vt. 直接接受詞，如 engage someone's attention）",
+                    "參與、從事（vi. 必須接介系詞 in → engage in sth）",
+                    "僱用、聘請（vt. 如 engage a lawyer）",
+                    "訂婚（常用被動 be engaged to sb）"
+                ],
+                phrasals: [
+                    { phrase: "engage in + N / V-ing", meaning: "參與、從事（不及物用法，需加 in）" },
+                    { phrase: "engage with sb / sth", meaning: "與……建立互動／深入了解" },
+                    { phrase: "be engaged to sb", meaning: "與某人訂婚" }
+                ],
+                morphology: {
+                    root: "字首 en-（使……）+ gage（承諾、抵押）",
+                    family: [
+                        { word: "engagement", pos: "n.", meaning: "參與度、約定、訂婚" },
+                        { word: "engaging", pos: "adj.", meaning: "迷人的、吸引人的" },
+                        { word: "engaged", pos: "adj.", meaning: "忙碌的、全神貫注的、已訂婚的" }
+                    ]
+                },
+                exampleEn: "Good teachers know how to engage students directly, and encourage them to engage in class discussions.",
+                exampleZh: "好老師懂得如何直接吸引學生注意力，並鼓勵他們參與課堂討論。"
+            }
+        };
+
+        function getValidPhrasals(phrasals) {
+            if (!Array.isArray(phrasals)) return [];
+            return phrasals.filter(p => {
+                if (!p || !p.phrase) return false;
+                const ph = String(p.phrase).trim();
+                const mn = String(p.meaning || "").trim();
+                if (!ph) return false;
+                if (ph.includes("up / off / on") || mn.includes("常見搭配／片語延伸")) return false;
+                return true;
+            });
+        }
+
         const STORAGE_KEY = "wordmatrix_decks_v1";
         const API_KEY_STORAGE = "wordmatrix_gemini_key_v1";
         const SB_URL_STORAGE = "wordmatrix_sb_url_v1";
@@ -767,6 +807,7 @@
                             phrasals: Array.isArray(ci.phrasals) ? ci.phrasals : [],
                             morphology: ci.morphology || { root: "", family: [] },
                             exampleEn: ci.example_en || "",
+                            transitivity: ci.transitivity || "",
                             exampleZh: ci.example_zh || "",
                             mastered: Boolean(ci.mastered)
                         }));
@@ -814,6 +855,7 @@
                     phrasals: it.phrasals || [],
                     morphology: it.morphology || { root: "", family: [] },
                     example_en: it.exampleEn || "",
+                    transitivity: it.transitivity || "",
                     example_zh: it.exampleZh || "",
                     mastered: Boolean(it.mastered),
                     updated_at: new Date().toISOString()
@@ -863,6 +905,7 @@
                     phrasals: it.phrasals || [],
                     morphology: it.morphology || { root: "", family: [] },
                     example_en: it.exampleEn || "",
+                    transitivity: it.transitivity || "",
                     example_zh: it.exampleZh || "",
                     mastered: Boolean(it.mastered),
                     updated_at: new Date().toISOString()
@@ -1146,22 +1189,32 @@
                         </div>
 
                         <div class="lg:col-span-7 space-y-3">
-                            <div>
-                                <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5">片語／介系詞搭配延伸</div>
-                                <div class="flex flex-wrap gap-1.5">
-                                    ${phrasalChips || `<span class="text-xs text-slate-500">無額外片語紀錄</span>`}
-                                </div>
+                            <div class="bg-teal-500/10 border border-teal-500/25 rounded-xl px-3 py-2">
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-teal-300 mb-0.5">動詞及物性 / 受格用法</div>
+                                <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(item.transitivity || "請見詞性標示（及物動詞 vt. 可直接接受詞，不需額外介系詞）")}</p>
                             </div>
 
+                            ${getValidPhrasals(item.phrasals).length > 0 ? `
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5">常用片語／介系詞搭配</div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    ${getValidPhrasals(item.phrasals).map(p =>
+                                        `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs">
+                                            <strong class="text-amber-300 font-semibold">${escapeHtml(p.phrase)}</strong>
+                                            <span class="text-slate-300">${escapeHtml(p.meaning)}</span>
+                                        </span>`
+                                    ).join("")}
+                                </div>
+                            </div>` : ""}
+
+                            ${(item.morphology?.root || familyItems) ? `
                             <div>
                                 <div class="flex flex-wrap items-center gap-2 mb-1.5">
                                     <span class="text-[11px] font-bold uppercase tracking-wider text-purple-300">字根・字尾衍生與職業/詞性變化</span>
                                     ${item.morphology?.root ? `<span class="text-[11px] px-2 py-0.5 rounded bg-purple-500/15 text-purple-200 border border-purple-400/25">${escapeHtml(item.morphology.root)}</span>` : ""}
                                 </div>
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                    ${familyItems || `<span class="text-xs text-slate-500">無衍生字紀錄</span>`}
-                                </div>
-                            </div>
+                                ${familyItems ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">${familyItems}</div>` : ""}
+                            </div>` : ""}
                         </div>
                     </div>` : ""}
                 </article>`;
@@ -1224,24 +1277,27 @@
 
         async function generateRichEntry(word) {
             const cleanWord = word.trim();
+            const keyLower = cleanWord.toLowerCase();
             const apiKey = getApiKey();
 
             if (apiKey) {
                 try {
                     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
                     const prompt = `You are an English vocabulary coach for a Taiwanese learner.
-Given the English word or phrase "${cleanWord}", return STRICT JSON with this exact schema:
+Analyze the English word or phrase "${cleanWord}" and return STRICT JSON with this exact schema:
 {
-  "pos": "string (e.g. adj. / v. / n.)",
+  "pos": "string (explicitly mark vt. 及物動詞, vi. 不及物動詞, n. 名詞, adj. 形容詞, etc.)",
+  "transitivity": "Traditional Chinese explanation of whether this verb is transitive (vt. takes direct object without preposition) or intransitive (vi. needs a preposition), or usage note if non-verb",
   "senses": ["multiple distinct Traditional Chinese meanings with brief context"],
-  "phrasals": [{"phrase": "collocation or phrasal verb with off/up/on/etc.", "meaning": "Traditional Chinese meaning"}],
+  "phrasals": [{"phrase": "ONLY real, authentic phrasal verbs or preposition collocations if they genuinely exist; otherwise return an empty array []", "meaning": "Traditional Chinese meaning"}],
   "morphology": {
     "root": "root/prefix/suffix memory tip in Traditional Chinese",
     "family": [{"word": "derivative", "pos": "n./adj./v.", "meaning": "meaning including agent/profession suffixes like -er/-or/-ist/-ian if applicable"}]
   },
   "exampleEn": "clear natural English example sentence",
   "exampleZh": "natural Traditional Chinese translation"
-}`;
+}
+CRITICAL: If the word is purely transitive or has no notable phrasal verbs/preposition collocations, "phrasals" MUST be []. Never invent fake "word up / off / on" entries.`;
                     const res = await fetch(url, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -1258,15 +1314,16 @@ Given the English word or phrase "${cleanWord}", return STRICT JSON with this ex
                             return {
                                 id: "w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
                                 word: cleanWord,
-                                pos: parsed.pos || "v. / n.",
+                                pos: parsed.pos || "vt. / vi.",
+                                transitivity: parsed.transitivity || "",
                                 senses: Array.isArray(parsed.senses) && parsed.senses.length ? parsed.senses : [`${cleanWord}（常見詞義）`],
-                                phrasals: Array.isArray(parsed.phrasals) ? parsed.phrasals : [],
+                                phrasals: getValidPhrasals(parsed.phrasals),
                                 morphology: {
                                     root: parsed.morphology?.root || "",
                                     family: Array.isArray(parsed.morphology?.family) ? parsed.morphology.family : []
                                 },
-                                exampleEn: parsed.exampleEn || `This sentence shows how "${cleanWord}" is used in context.`,
-                                exampleZh: parsed.exampleZh || `這個例句展示了「${cleanWord}」在語境中的用法。`,
+                                exampleEn: parsed.exampleEn || "",
+                                exampleZh: parsed.exampleZh || "",
                                 mastered: false
                             };
                         }
@@ -1276,20 +1333,28 @@ Given the English word or phrase "${cleanWord}", return STRICT JSON with this ex
                 }
             }
 
+            if (BUILTIN_LEXICON[keyLower]) {
+                return {
+                    id: "w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+                    word: cleanWord,
+                    ...JSON.parse(JSON.stringify(BUILTIN_LEXICON[keyLower])),
+                    mastered: false
+                };
+            }
+
             return {
                 id: "w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
                 word: cleanWord,
-                pos: "v. / n. / adj.",
-                senses: [`${cleanWord} 的主要詞義（可在詳解或批次中補充細分義項）`],
-                phrasals: [
-                    { phrase: `${cleanWord} up / off / on`, meaning: "常見搭配／片語延伸（可自行補充）" }
-                ],
+                pos: "vt. / vi. / n. / adj.",
+                transitivity: "未設定 API Key（建議點右上角 🔑 API 填入金鑰，或用「批次貼上 → 複製 AI 批量生成提示詞」自動辨識及物/不及物與多義）",
+                senses: [`${cleanWord}（可透過 API 或 JSON 匯入補齊多重釋義）`],
+                phrasals: [],
                 morphology: {
-                    root: "可搭配字首、字根與字尾（如 -tion, -ment, -er/-or/-ist）建立詞族記憶",
+                    root: "",
                     family: []
                 },
-                exampleEn: `Practice reviewing "${cleanWord}" regularly to lock it into long-term memory.`,
-                exampleZh: `定期複習「${cleanWord}」，將它牢牢記進長期記憶中。`,
+                exampleEn: "",
+                exampleZh: "",
                 mastered: false
             };
         }
@@ -1375,9 +1440,10 @@ Given the English word or phrase "${cleanWord}", return STRICT JSON with this ex
             const raw = document.getElementById("batch-raw-input").value.trim() || "delicate\ndedicate\ninvestigate";
             const prompt = `請將以下英文單字轉為 JSON 陣列，每個元素包含：
 - word: 英文單字
-- pos: 詞性
+- pos: 詞性（明確標註 vt. 及物動詞 或 vi. 不及物動詞）
+- transitivity: 說明該動詞為及物（可直接接受格，不需介系詞）或不及物（需搭配特定介系詞）
 - senses: 字串陣列（列出多個中文意思）
-- phrasals: 物件陣列 [{"phrase": "片語或搭配(含 off/up/on 等)", "meaning": "中文意思"}]
+- phrasals: 物件陣列 [{"phrase": "真實存在的片語或介系詞搭配", "meaning": "中文意思"}]（若該字無特別片語，請直接填 [] 空陣列，切勿硬湊）
 - morphology: {"root": "字根/字尾/職業人名變化說明", "family": [{"word": "衍生字", "pos": "詞性", "meaning": "中文意思"}]}
 - exampleEn: 英文例句
 - exampleZh: 中文例句
