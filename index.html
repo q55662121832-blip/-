@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WordMatrix 雲端同步版｜清單總覽・片語延伸・字根字尾</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                    },
+                    colors: {
+                        bgMain: '#0f172a',
+                        bgCard: '#1e293b',
+                        bgSurface: '#334155',
+                        accent: '#38bdf8',
+                        textPrimary: '#f8fafc',
+                        textSecondary: '#94a3b8'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+        .blur-mask {
+            filter: blur(7px);
+            opacity: 0.25;
+            user-select: none;
+            transition: filter 0.22s ease, opacity 0.22s ease;
+        }
+        .reveal-on-hover:hover .blur-mask,
+        .revealed .blur-mask {
+            filter: blur(0);
+            opacity: 1;
+            user-select: text;
+        }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
+
+    <!-- 頂部導覽與工具列 -->
+    <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 py-3.5">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400 font-extrabold text-lg">
+                        W
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-base font-bold text-white leading-tight">WordMatrix 雲端回顧庫</h1>
+                            <span id="cloud-status-badge" onclick="syncWithCloud(true)" class="cursor-pointer inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-300 hover:border-sky-500/50 transition" title="點擊立即與雲端同步">
+                                <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                                <span id="cloud-status-text">準備連線...</span>
+                            </span>
+                        </div>
+                        <p id="stats-summary" class="text-xs text-slate-400">載入中...</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 bg-slate-800 p-1 rounded-xl border border-slate-700">
+                    <select id="deck-select" onchange="switchDeck(this.value)" class="bg-transparent text-slate-100 text-xs sm:text-sm font-semibold px-2.5 py-1.5 rounded-lg focus:outline-none cursor-pointer max-w-[200px] sm:max-w-[270px]">
+                    </select>
+                    <button onclick="openNewDeckModal()" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-sky-500/20 text-sky-400 text-xs font-bold transition" title="建立新清單分組">
+                        + 清單
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openQuickAddModal()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition flex items-center gap-1.5 shadow-sm">
+                    <span>＋ 輸入單字自動生成</span>
+                </button>
+                <button onclick="openBatchModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                    <span>📋 批次貼上 / 匯出</span>
+                </button>
+                <button onclick="openCloudModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5" title="雲端資料庫與同步管理">
+                    <span>☁️ 雲端同步</span>
+                </button>
+                <button onclick="openApiKeyModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5" title="設定 Gemini API Key（選填）">
+                    <span>🔑 API</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 篩選、搜尋與整頁翻面控制列 -->
+    <section class="bg-slate-900/60 border-b border-slate-800/80 px-4 sm:px-8 py-3">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+                <div class="relative flex-1 min-w-[200px] max-w-sm">
+                    <input id="search-input" type="text" oninput="renderList()" placeholder="搜尋單字、片語、字根、中文或例句..." class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-3.5 pr-8 py-2 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                    <button onclick="clearSearch()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs">✕</button>
+                </div>
+
+                <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs font-semibold">
+                    <button id="filter-all" onclick="setFilter('all')" class="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 transition">全部</button>
+                    <button id="filter-rusty" onclick="setFilter('rusty')" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white transition">待複習/生疏</button>
+                    <button id="filter-mastered" onclick="setFilter('mastered')" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white transition">已熟記</button>
+                </div>
+
+                <label class="flex items-center gap-1.5 text-xs text-slate-300 bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-700/80 cursor-pointer select-none">
+                    <input id="compact-toggle" type="checkbox" onchange="renderList()" class="rounded accent-sky-400">
+                    <span>緊湊高密度檢視</span>
+                </label>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-mask-toggle" onclick="togglePageMask()" class="px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs sm:text-sm font-bold transition flex items-center gap-1.5">
+                    <span>🙈 整頁遮蔽中文（點列翻開）</span>
+                </button>
+                <button id="btn-expand-all" onclick="toggleExpandAll()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs sm:text-sm font-bold transition flex items-center gap-1.5">
+                    <span>📖 整頁展開全部詳解</span>
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- 主清單總覽區 -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-6">
+        <div id="word-list-container" class="space-y-3"></div>
+        <div id="empty-state" class="hidden text-center py-16 bg-slate-800/40 border border-slate-800 rounded-3xl">
+            <p class="text-slate-300 text-base font-semibold mb-2">目前沒有符合條件的單字</p>
+            <p class="text-slate-400 text-sm mb-5">試試清除搜尋關鍵字，或點擊右上角「＋ 輸入單字自動生成」加入新詞彙。</p>
+            <button onclick="openQuickAddModal()" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold transition">＋ 立即新增單字</button>
+        </div>
+    </main>
+
+    <!-- 底部說明列 -->
+    <footer class="border-t border-slate-800/80 bg-slate-900/60 px-4 sm:px-8 py-4 text-xs text-slate-400">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span>💡 技巧：點擊單字列可展開/收合「多義辨析・片語延伸・字根字尾・例句」；開啟遮罩時點擊該列即可局部翻面。</span>
+            <span>☁️ 已啟用 Supabase 雲端雙向同步 ＋ 本機離線快取（無網路時仍可正常閱讀與背誦）</span>
+        </div>
+    </footer>
+
+    <!-- Modal 1: 輸入單字自動生成 -->
+    <div id="quick-add-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-white">輸入關鍵字單字 → 自動生成並同步雲端</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">輸入英文單字（或片語），自動補齊詞性、多重意思、片語延伸、字根字尾與例句</p>
+                </div>
+                <button onclick="closeQuickAddModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <form onsubmit="handleQuickAddSubmit(event)" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">存入清單分組</label>
+                    <select id="qa-deck" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"></select>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-semibold text-slate-200">英文單字 / 片語 <span class="text-rose-400">*</span></label>
+                        <span class="text-[11px] text-sky-400">支援單字或片語，例如：delicate、dedicate、turn</span>
+                    </div>
+                    <input id="qa-word" type="text" required placeholder="例如：delicate 或 dedicate" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-base font-bold text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1">詞性（可留空自動辨識）</label>
+                        <input id="qa-pos" type="text" placeholder="例如：adj. / v." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-sky-300 focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1">多重中文意思（可留空自動生成）</label>
+                        <input id="qa-senses" type="text" placeholder="例：1. 精緻的；2. 脆弱的；3. 微妙的" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 mb-1">片語延伸（off / up / on / 搭配等，可留空）</label>
+                    <input id="qa-phrasals" type="text" placeholder="例：delicate balance（微妙平衡）；dedicate oneself to（奉獻於）" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-amber-200 focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 mb-1">字根 / 字尾與職業人名變化（可留空）</label>
+                    <input id="qa-morphology" type="text" placeholder="例：dedicate (v.) → dedication (n. 奉獻) / dedicated (adj. 專注的)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-purple-200 focus:outline-none focus:border-emerald-500">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1">英文例句（可留空）</label>
+                        <input id="qa-ex-en" type="text" placeholder="自動生成或自行輸入..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1">中文例句（可留空）</label>
+                        <input id="qa-ex-zh" type="text" placeholder="自動生成或自行輸入..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-emerald-500">
+                    </div>
+                </div>
+                <div class="pt-2 flex items-center justify-end gap-3">
+                    <button type="button" onclick="closeQuickAddModal()" class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-medium">取消</button>
+                    <button type="submit" id="btn-qa-submit" class="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold shadow-lg transition">
+                        自動補齊並同步雲端
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal 2: 批次貼上純英文單字 / 匯出 / 複製 AI 提示詞 -->
+    <div id="batch-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-white">批次匯入舊單字與資料管理</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">可直接貼上一整排純英文單字（每行一個），匯入後會自動寫入雲端資料庫</p>
+                </div>
+                <button onclick="closeBatchModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-4 flex-1">
+                <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div class="text-xs text-slate-300 space-y-1">
+                        <p class="font-bold text-sky-400">快速把舊 APP 單字變成完整詞條：</p>
+                        <p>1. 在下方貼上每行一個英文單字（例如 <code class="text-emerald-300">delicate</code>、<code class="text-emerald-300">dedicate</code>、<code class="text-emerald-300">investigate</code>）。</p>
+                        <p>2. 若未設定 API Key，可點右側「複製 AI 提示詞」貼給 Gemini 產出 JSON，再貼回匯入。</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="copyGeminiBatchPrompt()" class="px-3 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition">
+                            ✨ 複製 AI 批量生成提示詞
+                        </button>
+                        <button type="button" onclick="exportJsonBackup()" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold transition">
+                            ⬇ 匯出 JSON 備份
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-semibold text-slate-200">貼上純英文單字（每行一個）或貼上 AI 產出的 JSON 陣列：</label>
+                        <button type="button" onclick="resetToDefaultData()" class="text-xs text-rose-400 hover:text-rose-300">還原並上傳預設精選清單</button>
+                    </div>
+                    <textarea id="batch-raw-input" rows="9" placeholder="例如：&#10;delicate&#10;dedicate&#10;constrain&#10;deter&#10;sever" class="w-full bg-slate-900 border border-slate-700 rounded-2xl p-3.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-sky-500"></textarea>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-slate-700 flex items-center justify-end gap-3">
+                <button type="button" onclick="closeBatchModal()" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-medium">取消</button>
+                <button type="button" id="btn-batch-import" onclick="handleBatchImport()" class="px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold transition">
+                    加入清單並同步雲端
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 3: 新增分組 -->
+    <div id="new-deck-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <h2 class="text-lg font-bold text-white">建立新清單分組</h2>
+                <button onclick="closeNewDeckModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <form onsubmit="handleCreateDeck(event)" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">分組名稱</label>
+                    <input id="new-deck-title" type="text" required placeholder="例如：舊單字庫｜高頻動詞與片語" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeNewDeckModal()" class="px-4 py-2 rounded-xl bg-slate-700 text-slate-200 text-sm">取消</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold">建立並同步</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal 4: API Key 設定 -->
+    <div id="api-key-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <h2 class="text-lg font-bold text-white">Gemini API Key 設定（選填）</h2>
+                <button onclick="closeApiKeyModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <p class="text-xs text-slate-300 leading-relaxed">
+                    填入 Gemini API Key 後，輸入單字即可直接線上生成多重詞義、片語延伸、字根字尾與例句；若留空，系統會自動套用智慧模板，也可搭配「複製 AI 批量生成提示詞」使用。
+                </p>
+                <input id="api-key-input" type="password" placeholder="貼上 AIza... 金鑰（僅存於本機瀏覽器）" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400">
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeApiKeyModal()" class="px-4 py-2 rounded-xl bg-slate-700 text-slate-200 text-sm">取消</button>
+                    <button type="button" onclick="saveApiKey()" class="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-bold">儲存金鑰</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 5: Supabase 雲端同步設定 -->
+    <div id="cloud-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-white">☁️ Supabase 雲端資料庫連線設定</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">已內建你的專屬專案連線參數，電腦與手機開啟同網址即可自動同步</p>
+                </div>
+                <button onclick="closeCloudModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Supabase Project URL</label>
+                    <input id="sb-url-input" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-sky-300 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Publishable Key</label>
+                    <input id="sb-key-input" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-emerald-300 focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-3.5 text-xs text-slate-300 space-y-1.5">
+                    <p class="font-bold text-sky-400">離線與同步說明：</p>
+                    <p>• 每次開啟網頁、切換分頁回來，或新增／修改熟記狀態時，都會自動同步至雲端。</p>
+                    <p>• 若在無網路環境開啟，會自動載入最近一次同步的本機快取，恢復網路後點右上角狀態燈號即可重新同步。</p>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <button type="button" onclick="forcePushAllToCloud()" class="px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition">
+                        ⬆ 將本機全部資料上傳覆蓋雲端
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeCloudModal()" class="px-4 py-2 rounded-xl bg-slate-700 text-slate-200 text-sm">關閉</button>
+                        <button type="button" onclick="saveCloudConfigAndSync()" class="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold">儲存並立即同步</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast 通知 -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-2xl bg-slate-800 border border-sky-400/40 text-white text-xs sm:text-sm font-semibold shadow-2xl opacity-0 pointer-events-none transition-all duration-300"></div>
+
+    <script>
+        // 預設內建你的 Supabase 專案連線資訊（也可在「☁️ 雲端同步」視窗微調）
+        const DEFAULT_SUPABASE_URL = "https://nmyfhaahzuddjdbesnjp.supabase.co";
+        const DEFAULT_SUPABASE_KEY = "sb_publishable_YWamlLG1DtAI2_FYsTKbyQ_69JpLQjW";
+
+        const DEFAULT_DECKS = [
+            {
+                id: "deck-core-1",
+                name: "精選清單一｜多義・片語延伸・字根字尾",
+                items: [
+                    {
+                        id: "w-delicate",
+                        word: "delicate",
+                        pos: "adj. 形容詞",
+                        senses: [
+                            "精緻的、纖細的（手工、花紋、五官）",
+                            "脆弱的、易碎的、嬌嫩的（瓷器、皮膚、生態）",
+                            "微妙的、棘手的、需謹慎處理的（局勢、平衡、外交）"
+                        ],
+                        phrasals: [
+                            { phrase: "a delicate balance", meaning: "微妙的平衡" },
+                            { phrase: "a delicate situation", meaning: "棘手／敏感的處境" },
+                            { phrase: "delicate features", meaning: "清秀細緻的五官" }
+                        ],
+                        morphology: {
+                            root: "字根 delica-（愉悅、細緻）",
+                            family: [
+                                { word: "delicacy", pos: "n.", meaning: "精緻；佳餚、珍味（常指地方特色美食）" },
+                                { word: "delicately", pos: "adv.", meaning: "精緻地、小心地、輕柔地" },
+                                { word: "indelicately", pos: "adv.", meaning: "欠考慮地、粗魯地" }
+                            ]
+                        },
+                        exampleEn: "Handle that delicate porcelain vase carefully, and keep a delicate balance between speed and accuracy.",
+                        exampleZh: "小心拿那個脆弱的瓷器花瓶，並在速度與準確度之間保持微妙的平衡。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-dedicate",
+                        word: "dedicate",
+                        pos: "v. 動詞",
+                        senses: [
+                            "奉獻、致力於（時間、精力、一生）",
+                            "題獻、獻詞（將書、作品、建築獻給某人或某事）"
+                        ],
+                        phrasals: [
+                            { phrase: "dedicate oneself to + N/V-ing", meaning: "致力於、投身於……（to 為介系詞）" },
+                            { phrase: "dedicate A to B", meaning: "將 A 奉獻／題獻給 B" }
+                        ],
+                        morphology: {
+                            root: "字根 dedic-（宣告、奉獻）",
+                            family: [
+                                { word: "dedicated", pos: "adj.", meaning: "專注的、敬業的、專用的（例：a dedicated team 專屬團隊）" },
+                                { word: "dedication", pos: "n.", meaning: "奉獻、投入、敬業精神" },
+                                { word: "dedicator", pos: "n. (人名)", meaning: "題獻者、奉獻者（字尾 -or 表執行動作的人）" }
+                            ]
+                        },
+                        exampleEn: "She dedicated ten years to cybersecurity research and dedicated her first book to her parents.",
+                        exampleZh: "她投入十年研究資安，並將她的第一本書題獻給父母。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-constrain",
+                        word: "constrain",
+                        pos: "v. 動詞",
+                        senses: [
+                            "限制、約束、束縛（預算、時間、法規限制行動）",
+                            "強迫、迫使（因情勢所迫而不得不）"
+                        ],
+                        phrasals: [
+                            { phrase: "be constrained by...", meaning: "受限於……" },
+                            { phrase: "constrain sb from V-ing", meaning: "阻止／限制某人做某事" }
+                        ],
+                        morphology: {
+                            root: "字根 strain / strict（拉緊、束縛）",
+                            family: [
+                                { word: "constraint", pos: "n.", meaning: "限制、約束條件（例：budget constraints 預算限制）" },
+                                { word: "constrained", pos: "adj.", meaning: "受限制的；拘束不自然的" },
+                                { word: "strict", pos: "adj.", meaning: "嚴格的、嚴謹的（同源緊束概念）" }
+                            ]
+                        },
+                        exampleEn: "Tight budgets often constrain small teams from adopting expensive tools immediately.",
+                        exampleZh: "吃緊的預算常使小團隊無法立刻採用昂貴的工具。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-deter",
+                        word: "deter",
+                        pos: "v. 動詞",
+                        senses: [
+                            "威懾、嚇阻、阻止（使人因害怕後果而不敢做）"
+                        ],
+                        phrasals: [
+                            { phrase: "deter sb from (doing) sth", meaning: "阻止某人做某事" },
+                            { phrase: "act as a deterrent", meaning: "起到嚇阻作用" }
+                        ],
+                        morphology: {
+                            root: "字根 terr-（害怕、嚇阻）",
+                            family: [
+                                { word: "deterrent", pos: "n. / adj.", meaning: "嚇阻物／嚇阻性的（字尾 -ent 表事物或形容詞）" },
+                                { word: "deterrence", pos: "n.", meaning: "嚇阻、威懾力" }
+                            ]
+                        },
+                        exampleEn: "Clear warning signs help deter unauthorized visitors from entering the server room.",
+                        exampleZh: "清楚的警示標誌有助於嚇阻未經授權的訪客進入機房。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-sever",
+                        word: "sever",
+                        pos: "v. 動詞",
+                        senses: [
+                            "切斷、斬斷（實體物品或電纜）",
+                            "斷絕、中斷（外交、商業或人際關係）"
+                        ],
+                        phrasals: [
+                            { phrase: "sever ties with...", meaning: "與……斷絕關係／往來" },
+                            { phrase: "sever a connection", meaning: "切斷連結" }
+                        ],
+                        morphology: {
+                            root: "字根 sev-（分開、切斷）",
+                            family: [
+                                { word: "severance", pos: "n.", meaning: "斷絕、遣散（例：severance pay 資遣費）" },
+                                { word: "separate", pos: "adj. / v.", meaning: "分開的／分開（同源分開字根）" }
+                            ]
+                        },
+                        exampleEn: "The company severed ties with the unreliable vendor after repeated missed deadlines.",
+                        exampleZh: "該公司在多次逾期交貨後，與那家不可靠的供應商斷絕了往來。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-content",
+                        word: "content",
+                        pos: "n. / adj. 名詞/形容詞",
+                        senses: [
+                            "內容、目錄、含量（n. 重音在前 /ˈkɒntent/）",
+                            "滿足的、心滿意足的（adj. 重音在後 /kənˈtent/）"
+                        ],
+                        phrasals: [
+                            { phrase: "be content with sth / to V", meaning: "對……感到滿足／甘於做某事" },
+                            { phrase: "table of contents", meaning: "目錄" },
+                            { phrase: "content creator", meaning: "內容創作者（職業／角色）" }
+                        ],
+                        morphology: {
+                            root: "字根 tent / tain（容納、握住）",
+                            family: [
+                                { word: "contentment", pos: "n.", meaning: "滿足、知足" },
+                                { word: "discontent", pos: "n. / adj.", meaning: "不滿（的）" },
+                                { word: "container", pos: "n.", meaning: "容器（字尾 -er 表盛裝或執行者）" }
+                            ]
+                        },
+                        exampleEn: "She is content with a quiet lifestyle and focuses on creating educational video content.",
+                        exampleZh: "她對安靜的生活方式感到滿足，並專注於製作教育影音內容。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-plot",
+                        word: "plot",
+                        pos: "n. / v. 名詞/動詞",
+                        senses: [
+                            "（故事、電影）情節",
+                            "陰謀、密謀（n. / v.）",
+                            "（土地的）一小塊地；（在圖表上）繪製、標繪"
+                        ],
+                        phrasals: [
+                            { phrase: "plot out / plot down", meaning: "規劃出、標繪出" },
+                            { phrase: "a plot twist", meaning: "情節反轉" },
+                            { phrase: "hatch a plot", meaning: "策劃陰謀" }
+                        ],
+                        morphology: {
+                            root: "字根 plot（地面、計畫）",
+                            family: [
+                                { word: "plotter", pos: "n. (人/設備)", meaning: "密謀者；繪圖儀（字尾 -er 表人或機器）" }
+                            ]
+                        },
+                        exampleEn: "The novelist plotted the entire story before writing the first chapter.",
+                        exampleZh: "這位小說家在動筆寫第一章前，就先把整個故事架構規劃出來了。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-ditch",
+                        word: "ditch",
+                        pos: "n. / v. 名詞/動詞",
+                        senses: [
+                            "水溝、溝渠（n.）",
+                            "拋棄、擺脫、甩掉（v. 口語常用，如拋棄舊習慣、舊系統）"
+                        ],
+                        phrasals: [
+                            { phrase: "ditch a bad habit", meaning: "改掉／擺脫壞習慣" },
+                            { phrase: "ditch an old plan", meaning: "放棄舊計畫" }
+                        ],
+                        morphology: {
+                            root: "字根 dich / dig（挖掘）",
+                            family: [
+                                { word: "dig", pos: "v.", meaning: "挖掘（同源挖掘意象）" }
+                            ]
+                        },
+                        exampleEn: "We decided to ditch the cluttered spreadsheet and use a cleaner review list instead.",
+                        exampleZh: "我們決定捨棄雜亂的試算表，改用更清爽的複習清單。",
+                        mastered: false
+                    }
+                ]
+            },
+            {
+                id: "deck-phrasal-roots",
+                name: "精選清單二｜高頻動詞片語與詞性衍生",
+                items: [
+                    {
+                        id: "w-turn",
+                        word: "turn",
+                        pos: "v. / n. 動詞/名詞",
+                        senses: [
+                            "轉動、轉向、變成（天氣、顏色、情緒轉變）",
+                            "（輪流的）一次、機會、轉折點（n.）"
+                        ],
+                        phrasals: [
+                            { phrase: "turn up", meaning: "出現、露面；調高（音量/溫度）" },
+                            { phrase: "turn off", meaning: "關掉（電源/水龍頭）；使反感、掃興" },
+                            { phrase: "turn on", meaning: "打開（開關/設備）；激起、使感興趣" },
+                            { phrase: "turn down", meaning: "拒絕（邀約/工作）；調低" },
+                            { phrase: "turn out", meaning: "結果是、證明是；出席、到場" }
+                        ],
+                        morphology: {
+                            root: "字根 turn（旋轉、轉折）",
+                            family: [
+                                { word: "turnover", pos: "n.", meaning: "營業額；人員流動率" },
+                                { word: "turning point", pos: "n.", meaning: "轉折點" }
+                            ]
+                        },
+                        exampleEn: "The project turned out much better than expected once we turned down unnecessary tasks.",
+                        exampleZh: "一旦我們婉拒不必要的任務，這項專案的結果比預期好得多。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-give",
+                        word: "give",
+                        pos: "v. 動詞",
+                        senses: [
+                            "給予、提供、付出（時間、注意力、資訊）"
+                        ],
+                        phrasals: [
+                            { phrase: "give in", meaning: "屈服、讓步、投降" },
+                            { phrase: "give off", meaning: "散發、放出（氣味、光、熱、煙霧）" },
+                            { phrase: "give up", meaning: "放棄；戒掉" },
+                            { phrase: "give away", meaning: "洩漏（秘密）；贈送、分發" }
+                        ],
+                        morphology: {
+                            root: "字根 give（給予）",
+                            family: [
+                                { word: "giver", pos: "n. (人名)", meaning: "給予者、捐贈者（字尾 -er 表人）" },
+                                { word: "forgive", pos: "v.", meaning: "原諒、寬恕" }
+                            ]
+                        },
+                        exampleEn: "The blossom gives off a faint scent, and nobody gave in despite the tough schedule.",
+                        exampleZh: "花朵散發出淡淡香氣，儘管時程艱難，沒有人屈服讓步。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-pay",
+                        word: "pay",
+                        pos: "v. / n. 動詞/名詞",
+                        senses: [
+                            "支付、付出（金錢、代價、心力）",
+                            "划算、值得（v. 常與 it 連用）"
+                        ],
+                        phrasals: [
+                            { phrase: "pay off", meaning: "得到回報、成功；還清（貸款/債務）" },
+                            { phrase: "pay attention to", meaning: "注意、留心（to 為介系詞）" },
+                            { phrase: "pay back", meaning: "償還、報答、報復" }
+                        ],
+                        morphology: {
+                            root: "字根 pac（安撫、平靜／付款）",
+                            family: [
+                                { word: "payment", pos: "n.", meaning: "付款、支付、款項（字尾 -ment 表行為或結果名詞）" },
+                                { word: "payee", pos: "n. (人名)", meaning: "受款人（字尾 -ee 表受詞／被動接受者）" },
+                                { word: "payer", pos: "n. (人名)", meaning: "付款人（字尾 -er 表主動執行者）" }
+                            ]
+                        },
+                        exampleEn: "Consistent daily review eventually pays off when exam day arrives.",
+                        exampleZh: "考試那天到來時，每天持續的複習終究會得到回報。",
+                        mastered: false
+                    },
+                    {
+                        id: "w-investigate",
+                        word: "investigate",
+                        pos: "v. 動詞",
+                        senses: [
+                            "調查、偵查、深入研究（事件、原因、漏洞）"
+                        ],
+                        phrasals: [
+                            { phrase: "investigate into / look into", meaning: "調查、研究……" }
+                        ],
+                        morphology: {
+                            root: "字根 vestig（足跡、追蹤）",
+                            family: [
+                                { word: "investigation", pos: "n.", meaning: "調查、偵查（字尾 -ion 轉為抽象名詞）" },
+                                { word: "investigator", pos: "n. (人名)", meaning: "調查員、研究者（字尾 -or 表從事該職業或角色的人）" },
+                                { word: "investigative", pos: "adj.", meaning: "調查性的、好探究的（字尾 -ive 表形容詞）" }
+                            ]
+                        },
+                        exampleEn: "The security team is investigating the root cause of the network latency.",
+                        exampleZh: "資安團隊正在調查網路延遲的根本原因。",
+                        mastered: false
+                    }
+                ]
+            }
+        ];
+
+        const STORAGE_KEY = "wordmatrix_decks_v1";
+        const API_KEY_STORAGE = "wordmatrix_gemini_key_v1";
+        const SB_URL_STORAGE = "wordmatrix_sb_url_v1";
+        const SB_KEY_STORAGE = "wordmatrix_sb_key_v1";
+
+        let decks = [];
+        let activeDeckId = "";
+        let currentFilter = "all";
+        let pageMaskEnabled = false;
+        let expandAllEnabled = false;
+        let expandedIds = new Set();
+        let flippedIds = new Set();
+        let sbClient = null;
+
+        function getSupabaseConfig() {
+            return {
+                url: (localStorage.getItem(SB_URL_STORAGE) || DEFAULT_SUPABASE_URL).trim(),
+                key: (localStorage.getItem(SB_KEY_STORAGE) || DEFAULT_SUPABASE_KEY).trim()
+            };
+        }
+
+        function initSupabaseClient() {
+            const { url, key } = getSupabaseConfig();
+            if (!url || !key || !window.supabase) {
+                sbClient = null;
+                setCloudStatus("offline", "本機離線模式");
+                return null;
+            }
+            try {
+                sbClient = window.supabase.createClient(url, key);
+                return sbClient;
+            } catch (e) {
+                console.warn("Supabase init failed:", e);
+                sbClient = null;
+                setCloudStatus("error", "連線設定錯誤");
+                return null;
+            }
+        }
+
+        function setCloudStatus(state, text) {
+            const dot = document.getElementById("cloud-status-dot");
+            const label = document.getElementById("cloud-status-text");
+            if (!dot || !label) return;
+            label.textContent = text;
+            if (state === "synced") {
+                dot.className = "w-2 h-2 rounded-full bg-emerald-400";
+            } else if (state === "syncing") {
+                dot.className = "w-2 h-2 rounded-full bg-sky-400 animate-ping";
+            } else if (state === "offline") {
+                dot.className = "w-2 h-2 rounded-full bg-amber-400";
+            } else {
+                dot.className = "w-2 h-2 rounded-full bg-rose-400";
+            }
+        }
+
+        function loadLocalCache() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        decks = parsed;
+                        return true;
+                    }
+                }
+            } catch (e) {}
+            decks = JSON.parse(JSON.stringify(DEFAULT_DECKS));
+            return false;
+        }
+
+        function saveLocalCache() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(decks));
+            } catch (e) {}
+        }
+
+        async function syncWithCloud(manualNotify = false) {
+            if (!sbClient) initSupabaseClient();
+            if (!sbClient) {
+                setCloudStatus("offline", "離線快取中");
+                return;
+            }
+
+            if (!navigator.onLine) {
+                setCloudStatus("offline", "無網路（使用本機快取）");
+                if (manualNotify) showToast("目前無網路連線，已載入本機離線快取");
+                return;
+            }
+
+            setCloudStatus("syncing", "雲端同步中...");
+            try {
+                const { data: cloudDecks, error: dErr } = await sbClient
+                    .from("vocab_decks")
+                    .select("*")
+                    .order("sort_order", { ascending: true });
+
+                if (dErr) throw dErr;
+
+                const { data: cloudItems, error: iErr } = await sbClient
+                    .from("vocab_items")
+                    .select("*")
+                    .order("updated_at", { ascending: false });
+
+                if (iErr) throw iErr;
+
+                // 若雲端目前是空的，把現有本機清單初始化上傳到雲端
+                if (!cloudDecks || cloudDecks.length === 0) {
+                    await pushAllDecksToCloud();
+                    setCloudStatus("synced", "雲端已同步");
+                    if (manualNotify) showToast("已將本機單字庫初始化同步至 Supabase 雲端！");
+                    return;
+                }
+
+                // 組裝雲端最新資料並更新本機離線快取
+                const mergedDecks = cloudDecks.map(cd => {
+                    const itemsForDeck = (cloudItems || [])
+                        .filter(ci => ci.deck_id === cd.id)
+                        .map(ci => ({
+                            id: ci.id,
+                            word: ci.word,
+                            pos: ci.pos || "",
+                            senses: Array.isArray(ci.senses) ? ci.senses : [],
+                            phrasals: Array.isArray(ci.phrasals) ? ci.phrasals : [],
+                            morphology: ci.morphology || { root: "", family: [] },
+                            exampleEn: ci.example_en || "",
+                            exampleZh: ci.example_zh || "",
+                            mastered: Boolean(ci.mastered)
+                        }));
+                    return {
+                        id: cd.id,
+                        name: cd.name,
+                        items: itemsForDeck
+                    };
+                });
+
+                decks = mergedDecks;
+                if (!activeDeckId || (activeDeckId !== "__ALL__" && !decks.some(d => d.id === activeDeckId))) {
+                    activeDeckId = decks[0].id;
+                }
+                saveLocalCache();
+                renderDeckSelect();
+                renderList();
+                setCloudStatus("synced", "雲端已同步");
+                if (manualNotify) showToast("已從雲端更新最新單字庫！");
+            } catch (err) {
+                console.warn("Cloud sync error:", err);
+                setCloudStatus("offline", "離線快取中");
+                if (manualNotify) showToast("雲端暫時無法連線，目前顯示本機離線快取");
+            }
+        }
+
+        async function pushAllDecksToCloud() {
+            if (!sbClient) return;
+            const deckRows = decks.map((d, idx) => ({
+                id: d.id,
+                name: d.name,
+                sort_order: idx,
+                updated_at: new Date().toISOString()
+            }));
+            const { error: dErr } = await sbClient.from("vocab_decks").upsert(deckRows);
+            if (dErr) throw dErr;
+
+            const itemRows = decks.flatMap(d =>
+                d.items.map(it => ({
+                    id: it.id,
+                    deck_id: d.id,
+                    word: it.word,
+                    pos: it.pos || "",
+                    senses: it.senses || [],
+                    phrasals: it.phrasals || [],
+                    morphology: it.morphology || { root: "", family: [] },
+                    example_en: it.exampleEn || "",
+                    example_zh: it.exampleZh || "",
+                    mastered: Boolean(it.mastered),
+                    updated_at: new Date().toISOString()
+                }))
+            );
+            if (itemRows.length > 0) {
+                const { error: iErr } = await sbClient.from("vocab_items").upsert(itemRows);
+                if (iErr) throw iErr;
+            }
+        }
+
+        async function upsertDeckCloud(deck, sortOrder = 0) {
+            saveLocalCache();
+            if (!sbClient || !navigator.onLine) {
+                setCloudStatus("offline", "已存本機（待連網同步）");
+                return;
+            }
+            setCloudStatus("syncing", "儲存至雲端...");
+            try {
+                const { error } = await sbClient.from("vocab_decks").upsert({
+                    id: deck.id,
+                    name: deck.name,
+                    sort_order: sortOrder,
+                    updated_at: new Date().toISOString()
+                });
+                if (error) throw error;
+                setCloudStatus("synced", "雲端已同步");
+            } catch (e) {
+                setCloudStatus("offline", "已存本機（待同步）");
+            }
+        }
+
+        async function upsertItemsCloud(deckId, items) {
+            saveLocalCache();
+            if (!sbClient || !navigator.onLine || !items || items.length === 0) {
+                setCloudStatus("offline", "已存本機（待連網同步）");
+                return;
+            }
+            setCloudStatus("syncing", "同步詞條中...");
+            try {
+                const rows = items.map(it => ({
+                    id: it.id,
+                    deck_id: deckId,
+                    word: it.word,
+                    pos: it.pos || "",
+                    senses: it.senses || [],
+                    phrasals: it.phrasals || [],
+                    morphology: it.morphology || { root: "", family: [] },
+                    example_en: it.exampleEn || "",
+                    example_zh: it.exampleZh || "",
+                    mastered: Boolean(it.mastered),
+                    updated_at: new Date().toISOString()
+                }));
+                const { error } = await sbClient.from("vocab_items").upsert(rows);
+                if (error) throw error;
+                setCloudStatus("synced", "雲端已同步");
+            } catch (e) {
+                setCloudStatus("offline", "已存本機（待同步）");
+            }
+        }
+
+        async function deleteItemCloud(itemId) {
+            saveLocalCache();
+            if (!sbClient || !navigator.onLine) {
+                setCloudStatus("offline", "已自本機移除");
+                return;
+            }
+            setCloudStatus("syncing", "雲端刪除中...");
+            try {
+                const { error } = await sbClient.from("vocab_items").delete().eq("id", itemId);
+                if (error) throw error;
+                setCloudStatus("synced", "雲端已同步");
+            } catch (e) {
+                setCloudStatus("offline", "離線快取中");
+            }
+        }
+
+        function getActiveDeck() {
+            if (activeDeckId === "__ALL__") {
+                return {
+                    id: "__ALL__",
+                    name: "全部清單總覽",
+                    items: decks.flatMap(d => d.items)
+                };
+            }
+            return decks.find(d => d.id === activeDeckId) || decks[0];
+        }
+
+        function renderDeckSelect() {
+            const sel = document.getElementById("deck-select");
+            sel.innerHTML = "";
+
+            const allOpt = document.createElement("option");
+            allOpt.value = "__ALL__";
+            const totalWords = decks.reduce((sum, d) => sum + d.items.length, 0);
+            allOpt.textContent = `全部清單總覽 (${totalWords} 詞)`;
+            sel.appendChild(allOpt);
+
+            decks.forEach(d => {
+                const opt = document.createElement("option");
+                opt.value = d.id;
+                opt.textContent = `${d.name} (${d.items.length})`;
+                sel.appendChild(opt);
+            });
+
+            sel.value = activeDeckId;
+        }
+
+        function switchDeck(id) {
+            activeDeckId = id;
+            expandedIds.clear();
+            flippedIds.clear();
+            renderList();
+        }
+
+        function setFilter(mode) {
+            currentFilter = mode;
+            ["all", "rusty", "mastered"].forEach(k => {
+                const btn = document.getElementById(`filter-${k}`);
+                if (k === mode) {
+                    btn.className = "px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold transition";
+                } else {
+                    btn.className = "px-2.5 py-1 rounded-lg text-slate-300 hover:text-white font-semibold transition";
+                }
+            });
+            renderList();
+        }
+
+        function clearSearch() {
+            document.getElementById("search-input").value = "";
+            renderList();
+        }
+
+        function togglePageMask() {
+            pageMaskEnabled = !pageMaskEnabled;
+            flippedIds.clear();
+            const btn = document.getElementById("btn-mask-toggle");
+            if (pageMaskEnabled) {
+                btn.className = "px-3.5 py-2 rounded-xl bg-indigo-500 text-white text-xs sm:text-sm font-bold transition flex items-center gap-1.5 shadow";
+                btn.innerHTML = `<span>👁 取消整頁遮蔽</span>`;
+                showToast("已整頁遮蔽中文與例句，點擊任一列即可局部翻開");
+            } else {
+                btn.className = "px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
+                btn.innerHTML = `<span>🙈 整頁遮蔽中文（點列翻開）</span>`;
+                showToast("已顯示完整中文內容");
+            }
+            renderList();
+        }
+
+        function toggleExpandAll() {
+            expandAllEnabled = !expandAllEnabled;
+            expandedIds.clear();
+            const btn = document.getElementById("btn-expand-all");
+            if (expandAllEnabled) {
+                btn.className = "px-3.5 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
+                btn.innerHTML = `<span>📕 整頁收合詳解</span>`;
+            } else {
+                btn.className = "px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
+                btn.innerHTML = `<span>📖 整頁展開全部詳解</span>`;
+            }
+            renderList();
+        }
+
+        function toggleRowExpand(id) {
+            if (pageMaskEnabled && !flippedIds.has(id)) {
+                flippedIds.add(id);
+            }
+            if (expandAllEnabled) {
+                if (expandedIds.has("collapsed-" + id)) {
+                    expandedIds.delete("collapsed-" + id);
+                } else {
+                    expandedIds.add("collapsed-" + id);
+                }
+            } else {
+                if (expandedIds.has(id)) {
+                    expandedIds.delete(id);
+                } else {
+                    expandedIds.add(id);
+                }
+            }
+            renderList();
+        }
+
+        async function toggleMastered(id, event) {
+            event.stopPropagation();
+            let targetDeckId = "";
+            let targetItem = null;
+            for (const d of decks) {
+                const found = d.items.find(it => it.id === id);
+                if (found) {
+                    found.mastered = !found.mastered;
+                    targetDeckId = d.id;
+                    targetItem = found;
+                    break;
+                }
+            }
+            renderDeckSelect();
+            renderList();
+            if (targetItem) {
+                await upsertItemsCloud(targetDeckId, [targetItem]);
+            }
+        }
+
+        async function deleteItem(id, event) {
+            event.stopPropagation();
+            for (const d of decks) {
+                const idx = d.items.findIndex(it => it.id === id);
+                if (idx !== -1) {
+                    d.items.splice(idx, 1);
+                    break;
+                }
+            }
+            renderDeckSelect();
+            renderList();
+            showToast("已從清單移除此單字");
+            await deleteItemCloud(id);
+        }
+
+        function speakWord(text, event) {
+            if (event) event.stopPropagation();
+            if (!("speechSynthesis" in window)) return;
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = "en-US";
+            u.rate = 1.0;
+            window.speechSynthesis.speak(u);
+        }
+
+        function renderList() {
+            const deck = getActiveDeck();
+            const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
+            const compact = document.getElementById("compact-toggle").checked;
+            const container = document.getElementById("word-list-container");
+            const emptyState = document.getElementById("empty-state");
+
+            const filtered = deck.items.filter(item => {
+                if (currentFilter === "rusty" && item.mastered) return false;
+                if (currentFilter === "mastered" && !item.mastered) return false;
+                if (!q) return true;
+
+                const sensesStr = (item.senses || []).join(" ");
+                const phrasalStr = (item.phrasals || []).map(p => `${p.phrase} ${p.meaning}`).join(" ");
+                const morphStr = [
+                    item.morphology?.root || "",
+                    ...(item.morphology?.family || []).map(f => `${f.word} ${f.pos} ${f.meaning}`)
+                ].join(" ");
+
+                const hay = `${item.word} ${item.pos} ${sensesStr} ${phrasalStr} ${morphStr} ${item.exampleEn} ${item.exampleZh}`.toLowerCase();
+                return hay.includes(q);
+            });
+
+            const masteredCount = deck.items.filter(i => i.mastered).length;
+            document.getElementById("stats-summary").textContent =
+                `顯示 ${filtered.length} / ${deck.items.length} 詞 · 已熟記 ${masteredCount} 詞`;
+
+            if (filtered.length === 0) {
+                container.innerHTML = "";
+                emptyState.classList.remove("hidden");
+                return;
+            }
+            emptyState.classList.add("hidden");
+
+            container.innerHTML = filtered.map((item, idx) => {
+                const isMasked = pageMaskEnabled && !flippedIds.has(item.id);
+                const maskClass = isMasked ? "blur-mask" : "";
+                const isExpanded = expandAllEnabled
+                    ? !expandedIds.has("collapsed-" + item.id)
+                    : expandedIds.has(item.id);
+
+                const primarySense = (item.senses && item.senses.length > 0) ? item.senses[0] : "（尚未填寫中文釋義）";
+                const extraSenseCount = (item.senses && item.senses.length > 1) ? item.senses.length - 1 : 0;
+
+                const phrasalChips = (item.phrasals || []).map(p =>
+                    `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs">
+                        <strong class="text-amber-300 font-semibold">${escapeHtml(p.phrase)}</strong>
+                        <span class="text-slate-300">${escapeHtml(p.meaning)}</span>
+                    </span>`
+                ).join("");
+
+                const familyItems = (item.morphology?.family || []).map(f =>
+                    `<div class="flex flex-wrap items-baseline gap-1.5 text-xs bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-700/60">
+                        <span class="font-bold text-purple-300">${escapeHtml(f.word)}</span>
+                        <span class="text-slate-400 italic">${escapeHtml(f.pos)}</span>
+                        <span class="text-slate-200">${escapeHtml(f.meaning)}</span>
+                    </div>`
+                ).join("");
+
+                const sensesListHtml = (item.senses || []).map((s, sIdx) =>
+                    `<li class="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                        <span class="text-sky-400 font-bold mr-1">${sIdx + 1}.</span>${escapeHtml(s)}
+                    </li>`
+                ).join("");
+
+                return `
+                <article onclick="toggleRowExpand('${item.id}')" class="reveal-on-hover ${!isMasked ? "revealed" : ""} bg-slate-800/75 hover:bg-slate-800 border ${item.mastered ? "border-emerald-500/30" : "border-slate-700/80"} rounded-2xl ${compact ? "px-4 py-2.5" : "px-5 py-3.5"} transition cursor-pointer shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+                            <span class="text-xs font-mono text-slate-500 w-6 shrink-0">${idx + 1}.</span>
+                            <span class="text-lg sm:text-xl font-extrabold text-white tracking-tight">${escapeHtml(item.word)}</span>
+                            <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">${escapeHtml(item.pos || "詞彙")}</span>
+                            <span class="${maskClass} text-sm sm:text-base font-semibold text-sky-200 truncate max-w-md">${escapeHtml(primarySense)}</span>
+                            ${extraSenseCount > 0 ? `<span class="${maskClass} text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">+${extraSenseCount} 義</span>` : ""}
+                        </div>
+
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" onclick="speakWord('${escapeAttr(item.word)}', event)" class="p-1.5 rounded-lg bg-slate-700/70 hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 transition" title="發音">🔊</button>
+                            <button type="button" onclick="toggleMastered('${item.id}', event)" class="px-2.5 py-1 rounded-lg text-xs font-bold border transition ${item.mastered ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300" : "bg-slate-700/60 border-slate-600 text-slate-300 hover:border-emerald-400"}" title="標記熟記狀態">
+                                ${item.mastered ? "✓ 已熟記" : "待複習"}
+                            </button>
+                            <button type="button" onclick="deleteItem('${item.id}', event)" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition" title="刪除">🗑</button>
+                            <span class="text-xs text-slate-400 ml-1">${isExpanded ? "▲ 收合" : "▼ 詳解"}</span>
+                        </div>
+                    </div>
+
+                    ${isExpanded ? `
+                    <div class="mt-3.5 pt-3.5 border-t border-slate-700/70 grid grid-cols-1 lg:grid-cols-12 gap-4 ${maskClass}">
+                        <div class="lg:col-span-5 space-y-2.5">
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-sky-400 mb-1">多重釋義</div>
+                                <ul class="space-y-1">${sensesListHtml}</ul>
+                            </div>
+                            ${(item.exampleEn || item.exampleZh) ? `
+                            <div class="bg-slate-900/75 rounded-xl p-3 border border-slate-700/60 space-y-1">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="text-xs sm:text-sm text-slate-100 leading-relaxed">${escapeHtml(item.exampleEn || "")}</p>
+                                    <button type="button" onclick="speakWord('${escapeAttr(item.exampleEn || "")}', event)" class="text-xs text-sky-400 hover:underline shrink-0">朗讀例句</button>
+                                </div>
+                                <p class="text-xs text-slate-400">${escapeHtml(item.exampleZh || "")}</p>
+                            </div>` : ""}
+                        </div>
+
+                        <div class="lg:col-span-7 space-y-3">
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5">片語／介系詞搭配延伸</div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    ${phrasalChips || `<span class="text-xs text-slate-500">無額外片語紀錄</span>`}
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-purple-300">字根・字尾衍生與職業/詞性變化</span>
+                                    ${item.morphology?.root ? `<span class="text-[11px] px-2 py-0.5 rounded bg-purple-500/15 text-purple-200 border border-purple-400/25">${escapeHtml(item.morphology.root)}</span>` : ""}
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    ${familyItems || `<span class="text-xs text-slate-500">無衍生字紀錄</span>`}
+                                </div>
+                            </div>
+                        </div>
+                    </div>` : ""}
+                </article>`;
+            }).join("");
+        }
+
+        function getApiKey() {
+            return localStorage.getItem(API_KEY_STORAGE) || "";
+        }
+
+        function openApiKeyModal() {
+            document.getElementById("api-key-input").value = getApiKey();
+            document.getElementById("api-key-modal").classList.remove("hidden");
+        }
+        function closeApiKeyModal() {
+            document.getElementById("api-key-modal").classList.add("hidden");
+        }
+        function saveApiKey() {
+            const val = document.getElementById("api-key-input").value.trim();
+            localStorage.setItem(API_KEY_STORAGE, val);
+            closeApiKeyModal();
+            showToast(val ? "已儲存 Gemini API Key" : "已清除 API Key");
+        }
+
+        function openCloudModal() {
+            const cfg = getSupabaseConfig();
+            document.getElementById("sb-url-input").value = cfg.url;
+            document.getElementById("sb-key-input").value = cfg.key;
+            document.getElementById("cloud-modal").classList.remove("hidden");
+        }
+        function closeCloudModal() {
+            document.getElementById("cloud-modal").classList.add("hidden");
+        }
+        async function saveCloudConfigAndSync() {
+            const url = document.getElementById("sb-url-input").value.trim();
+            const key = document.getElementById("sb-key-input").value.trim();
+            localStorage.setItem(SB_URL_STORAGE, url);
+            localStorage.setItem(SB_KEY_STORAGE, key);
+            initSupabaseClient();
+            closeCloudModal();
+            await syncWithCloud(true);
+        }
+        async function forcePushAllToCloud() {
+            if (!sbClient) initSupabaseClient();
+            if (!sbClient) {
+                showToast("請先確認 Supabase 連線設定");
+                return;
+            }
+            setCloudStatus("syncing", "正在上傳全部資料...");
+            try {
+                await pushAllDecksToCloud();
+                setCloudStatus("synced", "雲端已同步");
+                closeCloudModal();
+                showToast("已將本機全部單字庫上傳至雲端！");
+            } catch (e) {
+                setCloudStatus("error", "上傳失敗");
+                showToast("上傳失敗，請確認網路連線或資料表權限");
+            }
+        }
+
+        async function generateRichEntry(word) {
+            const cleanWord = word.trim();
+            const apiKey = getApiKey();
+
+            if (apiKey) {
+                try {
+                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+                    const prompt = `You are an English vocabulary coach for a Taiwanese learner.
+Given the English word or phrase "${cleanWord}", return STRICT JSON with this exact schema:
+{
+  "pos": "string (e.g. adj. / v. / n.)",
+  "senses": ["multiple distinct Traditional Chinese meanings with brief context"],
+  "phrasals": [{"phrase": "collocation or phrasal verb with off/up/on/etc.", "meaning": "Traditional Chinese meaning"}],
+  "morphology": {
+    "root": "root/prefix/suffix memory tip in Traditional Chinese",
+    "family": [{"word": "derivative", "pos": "n./adj./v.", "meaning": "meaning including agent/profession suffixes like -er/-or/-ist/-ian if applicable"}]
+  },
+  "exampleEn": "clear natural English example sentence",
+  "exampleZh": "natural Traditional Chinese translation"
+}`;
+                    const res = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }],
+                            generationConfig: { responseMimeType: "application/json" }
+                        })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                        if (txt) {
+                            const parsed = JSON.parse(txt);
+                            return {
+                                id: "w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+                                word: cleanWord,
+                                pos: parsed.pos || "v. / n.",
+                                senses: Array.isArray(parsed.senses) && parsed.senses.length ? parsed.senses : [`${cleanWord}（常見詞義）`],
+                                phrasals: Array.isArray(parsed.phrasals) ? parsed.phrasals : [],
+                                morphology: {
+                                    root: parsed.morphology?.root || "",
+                                    family: Array.isArray(parsed.morphology?.family) ? parsed.morphology.family : []
+                                },
+                                exampleEn: parsed.exampleEn || `This sentence shows how "${cleanWord}" is used in context.`,
+                                exampleZh: parsed.exampleZh || `這個例句展示了「${cleanWord}」在語境中的用法。`,
+                                mastered: false
+                            };
+                        }
+                    }
+                } catch (err) {
+                    console.warn("API fallback:", err);
+                }
+            }
+
+            return {
+                id: "w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+                word: cleanWord,
+                pos: "v. / n. / adj.",
+                senses: [`${cleanWord} 的主要詞義（可在詳解或批次中補充細分義項）`],
+                phrasals: [
+                    { phrase: `${cleanWord} up / off / on`, meaning: "常見搭配／片語延伸（可自行補充）" }
+                ],
+                morphology: {
+                    root: "可搭配字首、字根與字尾（如 -tion, -ment, -er/-or/-ist）建立詞族記憶",
+                    family: []
+                },
+                exampleEn: `Practice reviewing "${cleanWord}" regularly to lock it into long-term memory.`,
+                exampleZh: `定期複習「${cleanWord}」，將它牢牢記進長期記憶中。`,
+                mastered: false
+            };
+        }
+
+        function openQuickAddModal() {
+            const sel = document.getElementById("qa-deck");
+            sel.innerHTML = "";
+            decks.forEach(d => {
+                const opt = document.createElement("option");
+                opt.value = d.id;
+                opt.textContent = d.name;
+                sel.appendChild(opt);
+            });
+            sel.value = activeDeckId === "__ALL__" ? decks[0].id : activeDeckId;
+            ["qa-word", "qa-pos", "qa-senses", "qa-phrasals", "qa-morphology", "qa-ex-en", "qa-ex-zh"].forEach(id => {
+                document.getElementById(id).value = "";
+            });
+            document.getElementById("quick-add-modal").classList.remove("hidden");
+            setTimeout(() => document.getElementById("qa-word").focus(), 40);
+        }
+
+        function closeQuickAddModal() {
+            document.getElementById("quick-add-modal").classList.add("hidden");
+        }
+
+        async function handleQuickAddSubmit(e) {
+            e.preventDefault();
+            const btn = document.getElementById("btn-qa-submit");
+            btn.disabled = true;
+            btn.textContent = "生成並同步雲端中...";
+
+            const targetId = document.getElementById("qa-deck").value;
+            const word = document.getElementById("qa-word").value.trim();
+            const customPos = document.getElementById("qa-pos").value.trim();
+            const customSenses = document.getElementById("qa-senses").value.trim();
+            const customPhrasals = document.getElementById("qa-phrasals").value.trim();
+            const customMorph = document.getElementById("qa-morphology").value.trim();
+            const customExEn = document.getElementById("qa-ex-en").value.trim();
+            const customExZh = document.getElementById("qa-ex-zh").value.trim();
+
+            const entry = await generateRichEntry(word);
+            if (customPos) entry.pos = customPos;
+            if (customSenses) {
+                entry.senses = customSenses.split(/[；;]+/).map(s => s.trim()).filter(Boolean);
+            }
+            if (customPhrasals) {
+                entry.phrasals = customPhrasals.split(/[；;]+/).map(p => {
+                    const t = p.trim();
+                    return t ? { phrase: t, meaning: "搭配／延伸用法" } : null;
+                }).filter(Boolean);
+            }
+            if (customMorph) {
+                entry.morphology.root = customMorph;
+            }
+            if (customExEn) entry.exampleEn = customExEn;
+            if (customExZh) entry.exampleZh = customExZh;
+
+            const deckIndex = decks.findIndex(d => d.id === targetId);
+            const deck = deckIndex !== -1 ? decks[deckIndex] : decks[0];
+            deck.items.unshift(entry);
+
+            renderDeckSelect();
+            renderList();
+
+            await upsertDeckCloud(deck, Math.max(0, deckIndex));
+            await upsertItemsCloud(deck.id, [entry]);
+
+            btn.disabled = false;
+            btn.textContent = "自動補齊並同步雲端";
+            closeQuickAddModal();
+            showToast(`已加入「${word}」並同步至雲端！`);
+        }
+
+        function openBatchModal() {
+            document.getElementById("batch-raw-input").value = "";
+            document.getElementById("batch-modal").classList.remove("hidden");
+        }
+        function closeBatchModal() {
+            document.getElementById("batch-modal").classList.add("hidden");
+        }
+
+        function copyGeminiBatchPrompt() {
+            const raw = document.getElementById("batch-raw-input").value.trim() || "delicate\ndedicate\ninvestigate";
+            const prompt = `請將以下英文單字轉為 JSON 陣列，每個元素包含：
+- word: 英文單字
+- pos: 詞性
+- senses: 字串陣列（列出多個中文意思）
+- phrasals: 物件陣列 [{"phrase": "片語或搭配(含 off/up/on 等)", "meaning": "中文意思"}]
+- morphology: {"root": "字根/字尾/職業人名變化說明", "family": [{"word": "衍生字", "pos": "詞性", "meaning": "中文意思"}]}
+- exampleEn: 英文例句
+- exampleZh: 中文例句
+- mastered: false
+
+單字清單：
+${raw}`;
+            navigator.clipboard?.writeText(prompt);
+            showToast("已複製 AI 批量生成提示詞，貼給 Gemini 即可產出 JSON！");
+        }
+
+        async function handleBatchImport() {
+            const raw = document.getElementById("batch-raw-input").value.trim();
+            if (!raw) return;
+
+            const btn = document.getElementById("btn-batch-import");
+            btn.disabled = true;
+            btn.textContent = "匯入並同步雲端中...";
+
+            const deck = getActiveDeck().id === "__ALL__" ? decks[0] : getActiveDeck();
+            const deckIndex = decks.findIndex(d => d.id === deck.id);
+            const addedEntries = [];
+
+            if (raw.startsWith("[")) {
+                try {
+                    const arr = JSON.parse(raw);
+                    if (Array.isArray(arr)) {
+                        arr.forEach((obj, i) => {
+                            if (!obj.word) return;
+                            const item = {
+                                id: "w-" + Date.now() + "-" + i,
+                                word: String(obj.word).trim(),
+                                pos: obj.pos || "v. / n.",
+                                senses: Array.isArray(obj.senses) ? obj.senses : [String(obj.meaning || "")],
+                                phrasals: Array.isArray(obj.phrasals) ? obj.phrasals : [],
+                                morphology: {
+                                    root: obj.morphology?.root || "",
+                                    family: Array.isArray(obj.morphology?.family) ? obj.morphology.family : []
+                                },
+                                exampleEn: obj.exampleEn || "",
+                                exampleZh: obj.exampleZh || "",
+                                mastered: Boolean(obj.mastered)
+                            };
+                            deck.items.push(item);
+                            addedEntries.push(item);
+                        });
+                        renderDeckSelect();
+                        renderList();
+                        await upsertDeckCloud(deck, Math.max(0, deckIndex));
+                        await upsertItemsCloud(deck.id, addedEntries);
+                        btn.disabled = false;
+                        btn.textContent = "加入清單並同步雲端";
+                        closeBatchModal();
+                        showToast(`已成功匯入 ${addedEntries.length} 筆 JSON 詞條並同步雲端！`);
+                        return;
+                    }
+                } catch (e) {}
+            }
+
+            const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            for (const line of lines) {
+                const entry = await generateRichEntry(line);
+                deck.items.push(entry);
+                addedEntries.push(entry);
+            }
+
+            renderDeckSelect();
+            renderList();
+            await upsertDeckCloud(deck, Math.max(0, deckIndex));
+            await upsertItemsCloud(deck.id, addedEntries);
+            btn.disabled = false;
+            btn.textContent = "加入清單並同步雲端";
+            closeBatchModal();
+            showToast(`已將 ${lines.length} 個單字加入「${deck.name}」並同步雲端`);
+        }
+
+        function exportJsonBackup() {
+            const blob = new Blob([JSON.stringify(decks, null, 2)], { type: "application/json;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `WordMatrix_雲端單字備份_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("已匯出 JSON 備份檔");
+        }
+
+        async function resetToDefaultData() {
+            decks = JSON.parse(JSON.stringify(DEFAULT_DECKS));
+            activeDeckId = decks[0].id;
+            saveLocalCache();
+            renderDeckSelect();
+            renderList();
+            closeBatchModal();
+            await forcePushAllToCloud();
+        }
+
+        function openNewDeckModal() {
+            document.getElementById("new-deck-title").value = "";
+            document.getElementById("new-deck-modal").classList.remove("hidden");
+        }
+        function closeNewDeckModal() {
+            document.getElementById("new-deck-modal").classList.add("hidden");
+        }
+        async function handleCreateDeck(e) {
+            e.preventDefault();
+            const name = document.getElementById("new-deck-title").value.trim();
+            if (!name) return;
+            const newDeck = {
+                id: "deck-" + Date.now(),
+                name,
+                items: []
+            };
+            decks.push(newDeck);
+            activeDeckId = newDeck.id;
+            renderDeckSelect();
+            renderList();
+            closeNewDeckModal();
+            await upsertDeckCloud(newDeck, decks.length - 1);
+            showToast(`已建立清單「${name}」並同步雲端`);
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById("toast");
+            el.textContent = msg;
+            el.classList.remove("opacity-0");
+            el.classList.add("opacity-100");
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.remove("opacity-100");
+                el.classList.add("opacity-0");
+            }, 2600);
+        }
+
+        function escapeHtml(s) {
+            return String(s || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function escapeAttr(s) {
+            return String(s || "").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+        }
+
+        // 初始化：先秒載本機離線快取，再背景連上 Supabase 同步最新資料
+        loadLocalCache();
+        activeDeckId = decks[0].id;
+        renderDeckSelect();
+        renderList();
+        initSupabaseClient();
+        syncWithCloud(false);
+
+        window.addEventListener("online", () => syncWithCloud(false));
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") {
+                syncWithCloud(false);
+            }
+        });
+    </script>
+</body>
+</html>
