@@ -332,7 +332,7 @@
                 <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                     <div class="text-xs text-slate-300 space-y-1">
                         <p class="font-bold text-sky-400">兩種批次方式：</p>
-                        <p>1. 每行貼一個英文單字，點「批次加入並同步」會自動查詢所有欄位。</p>
+                        <p>1. 每行貼一個英文單字，加入前會先檢查拼字；拼錯的會留在輸入框並提供建議，不會被加入。</p>
                         <p>2. 若希望透過 Gemini 一次產生更豐富的同義辨析 JSON，可點右側「複製 AI 批量生成提示詞」。</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
@@ -348,8 +348,9 @@
                 <div>
                     <div class="flex items-center justify-between mb-1.5">
                         <label class="text-xs font-semibold text-slate-200">貼上純英文單字（每行一個）或貼上 AI 產出的 JSON 陣列：</label>
-                        <button type="button" onclick="resetToDefaultData()" class="text-xs text-rose-400 hover:text-rose-300">還原並上傳內建完整題庫</button>
+                        <button type="button" id="btn-clear-all" onclick="clearAllWords()" class="text-xs text-rose-400 hover:text-rose-300">清空全部單字</button>
                     </div>
+                    <div id="batch-spell-report" class="hidden mb-3 bg-rose-950/60 border border-rose-500/50 rounded-2xl p-3.5 space-y-2.5"></div>
                     <textarea id="batch-raw-input" rows="9" placeholder="例如：&#10;delicate&#10;dedicate&#10;convert&#10;exchange" class="w-full bg-slate-900 border border-slate-700 rounded-2xl p-3.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-sky-500"></textarea>
                 </div>
             </div>
@@ -450,330 +451,14 @@
             return dp[m][n];
         }
 
-        // 高頻形近字（差 1～2 字母）與同語意代換字表
-        const LOOKALIKE_DICTIONARY = {
-            "delicate": [
-                { word: "dedicate", diff: "差 2 字", meaning: "vt. 奉獻、致力於" },
-                { word: "deliberate", diff: "差 2 字", meaning: "adj. 故意的 / v. 商議" },
-                { word: "delegate", diff: "差 2 字", meaning: "n. 代表 / vt. 委派" }
-            ],
-            "dedicate": [
-                { word: "delicate", diff: "差 2 字", meaning: "adj. 精緻的、脆弱的、微妙的" },
-                { word: "delegate", diff: "差 2 字", meaning: "n. 代表 / vt. 委派" }
-            ],
-            "convert": [
-                { word: "covert", diff: "差 1 字", meaning: "adj. 秘密的、隱蔽的" },
-                { word: "invert", diff: "差 1 字", meaning: "vt. 倒轉、顛倒" },
-                { word: "revert", diff: "差 1 字", meaning: "vi. 恢復原狀、折返" },
-                { word: "divert", diff: "差 1 字", meaning: "vt. 轉移、使轉向" }
-            ],
-            "transform": [
-                { word: "conform", diff: "差 2 字", meaning: "vi. 遵守、符合" },
-                { word: "reform", diff: "差 2 字", meaning: "vt./n. 改革、革新" },
-                { word: "perform", diff: "差 2 字", meaning: "vt. 執行、表演" }
-            ],
-            "engage": [
-                { word: "enrage", diff: "差 1 字", meaning: "vt. 激怒、使暴怒" },
-                { word: "enlarge", diff: "差 1 字", meaning: "vt. 擴大、放大" }
-            ],
-            "constrain": [
-                { word: "restrain", diff: "差 1 字", meaning: "vt. 抑制、克制" },
-                { word: "strain", diff: "差 2 字", meaning: "vt./n. 拉緊、張力" }
-            ],
-            "deter": [
-                { word: "defer", diff: "差 1 字", meaning: "vt. 推遲、延期" },
-                { word: "refer", diff: "差 1 字", meaning: "vi. 提及、參考" },
-                { word: "infer", diff: "差 1 字", meaning: "vt. 推斷、推論" },
-                { word: "prefer", diff: "差 1 字", meaning: "vt. 較喜歡、寧願" }
-            ],
-            "sever": [
-                { word: "severe", diff: "差 1 字", meaning: "adj. 嚴重的、嚴厲的" },
-                { word: "seven", diff: "差 1 字", meaning: "num. 七" }
-            ],
-            "brochure": [
-                { word: "brooch", diff: "差 2 字", meaning: "n. 胸針、別針" },
-                { word: "closure", diff: "差 2 字", meaning: "n. 關閉、結束" }
-            ]
-        };
-
-        const SYNONYM_DICTIONARY = {
-            "convert": [
-                { word: "transform", nuance: "徹底改變外觀或本質（轉型）" },
-                { word: "exchange", nuance: "雙向對等交換（換取）" },
-                { word: "adapt", nuance: "修改以適應新用途" }
-            ],
-            "exchange": [
-                { word: "swap", nuance: "口語指彼此交換物品" },
-                { word: "trade", nuance: "交易、以物易物" },
-                { word: "convert", nuance: "單向改變格式或系統形態" }
-            ],
-            "transform": [
-                { word: "convert", nuance: "轉換格式、單位或系統" },
-                { word: "revolutionize", nuance: "帶來革命性劇變" },
-                { word: "reshape", nuance: "重塑結構或格局" }
-            ],
-            "delicate": [
-                { word: "fragile", nuance: "側重物理上易碎、脆弱" },
-                { word: "subtle", nuance: "側重細微、微妙難察覺" },
-                { word: "sensitive", nuance: "側重敏感、需謹慎對待" }
-            ],
-            "dedicate": [
-                { word: "devote", nuance: "幾乎可互換，devote 常用於投入時間精力" },
-                { word: "commit", nuance: "強調承諾並全心投入責任" }
-            ],
-            "engage": [
-                { word: "participate", nuance: "參與活動（= engage in）" },
-                { word: "hire", nuance: "僱用人員（vt.）" },
-                { word: "captivate", nuance: "深深吸引注意力（vt.）" }
-            ],
-            "constrain": [
-                { word: "restrict", nuance: "限制範圍或自由" },
-                { word: "limit", nuance: "設定上限或界線" },
-                { word: "compel", nuance: "迫使某人不得不做" }
-            ],
-            "deter": [
-                { word: "discourage", nuance: "勸阻、使打消念頭（語氣較溫和）" },
-                { word: "prevent", nuance: "徹底阻止事情發生" }
-            ],
-            "sever": [
-                { word: "cut off", nuance: "切斷聯繫或供應" },
-                { word: "terminate", nuance: "正式終止合約或關係" }
-            ]
-        };
+        // 內建字典已清空：形近字由「你自己的單字庫 + 線上字典」自動比對產生
+        const LOOKALIKE_DICTIONARY = {};
+        const SYNONYM_DICTIONARY = {};
 
         // ==========================================
-        // 2. 內建詞庫資料（單一整合詞庫，依詞性分類篩選）
+        // 2. 內建詞庫資料（已清空，由你自行逐一加入）
         // ==========================================
-        const DEFAULT_ITEMS = [
-            {
-                id: "w-convert",
-                word: "convert",
-                pos: "vt. / vi. / n.",
-                transitivity: "vt. 直接接被改變的事物（convert A into B）；vi. 轉變（convert to）；n. 皈依者",
-                enDefinition: "To change the form, character, or function of something so that it can be used for a different purpose or system (e.g., currency, file format, energy).",
-                senses: [
-                    "[vt.] 轉換（格式、單位、貨幣、能量）：改變形態或系統以供另一用途",
-                    "[vt.] 改建（房屋用途）：把舊倉庫改建成 loft 公寓",
-                    "[vi.] 改變信仰／立場（convert to...）；[n.] 皈依者"
-                ],
-                synonyms: SYNONYM_DICTIONARY["convert"],
-                lookalikes: LOOKALIKE_DICTIONARY["convert"],
-                phrasals: [
-                    { phrase: "convert A into B", meaning: "把 A 轉換成 B" },
-                    { phrase: "convert to...", meaning: "改信、轉而採用新系統" }
-                ],
-                exampleEn: "This script converts raw CSV files into clean JSON format automatically.",
-                exampleZh: "這支腳本會自動把原始 CSV 檔轉換成乾淨的 JSON 格式。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-exchange",
-                word: "exchange",
-                pos: "vt. / n.",
-                transitivity: "vt. 雙向對等互換（exchange A for B）；n. 交換、外匯",
-                enDefinition: "To give something to someone and receive something of similar value or kind in return (a two-way swap).",
-                senses: [
-                    "[vt.] 交換、互換（意見、眼神、禮物、聯絡方式）",
-                    "[vt.] 兌換（外幣）、退換貨（exchange A for B）",
-                    "[n.] 交換、交流；交易所、外匯"
-                ],
-                synonyms: SYNONYM_DICTIONARY["exchange"],
-                lookalikes: LOOKALIKE_DICTIONARY["exchange"],
-                phrasals: [
-                    { phrase: "exchange A for B", meaning: "用 A 換取 B（雙向對等交換）" },
-                    { phrase: "in exchange for", meaning: "作為……的交換" }
-                ],
-                exampleEn: "We exchanged phone numbers at the end of the meeting so we could stay in touch.",
-                exampleZh: "我們在會議結束時交換了電話號碼以便保持聯繫。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-transform",
-                word: "transform",
-                pos: "vt. / vi.",
-                transitivity: "vt. 直接接被徹底改造的對象（transform A into B）",
-                enDefinition: "To completely change the appearance, structure, or nature of someone or something, usually in a dramatic way.",
-                senses: [
-                    "[vt.] 徹底改變、改造、轉型（外觀、本質、結構脫胎換骨）",
-                    "[vi.] 轉變、變形"
-                ],
-                synonyms: SYNONYM_DICTIONARY["transform"],
-                lookalikes: LOOKALIKE_DICTIONARY["transform"],
-                phrasals: [
-                    { phrase: "transform A into B", meaning: "把 A 徹底改造成 B" }
-                ],
-                exampleEn: "Artificial intelligence has transformed the way software engineers write and test code.",
-                exampleZh: "人工智慧徹底改變了軟體工程師撰寫與測試程式碼的方式。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-engage",
-                word: "engage",
-                pos: "vt. / vi.",
-                transitivity: "vt. 直接接人/注意力作受詞（吸引、僱用）；vi. 搭配 in（參與）或 with（互動）",
-                enDefinition: "(vt.) To attract and hold someone's attention or interest; to hire someone. (vi.) To take part in an activity (engage in).",
-                senses: [
-                    "[vt.] 吸引、佔用（注意力、興趣）；僱用、聘請",
-                    "[vi.] 參與、從事（必須接介系詞 in → engage in sth）",
-                    "[vi./vt.] 訂婚（be engaged to sb）"
-                ],
-                synonyms: SYNONYM_DICTIONARY["engage"],
-                lookalikes: LOOKALIKE_DICTIONARY["engage"],
-                phrasals: [
-                    { phrase: "engage in + N / V-ing", meaning: "參與、從事（不及物用法，需加 in）" },
-                    { phrase: "engage with sb / sth", meaning: "與……建立互動／深入了解" },
-                    { phrase: "be engaged to sb", meaning: "與某人訂婚" }
-                ],
-                exampleEn: "Good teachers know how to engage students directly, and encourage them to engage in class discussions.",
-                exampleZh: "好老師懂得如何直接吸引學生注意力，並鼓勵他們參與課堂討論。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-delicate",
-                word: "delicate",
-                pos: "adj.",
-                transitivity: "形容詞（注意與動詞 dedicate「奉獻」區分拼字：deli- 細緻 vs dedi- 獻出）",
-                enDefinition: "1. Finely made and easily broken or damaged (fragile). 2. Requiring careful handling or sensitivity to avoid upsetting a balance.",
-                senses: [
-                    "[adj.] 精緻的、纖細的（手工、花紋、五官）",
-                    "[adj.] 脆弱的、易碎的、嬌嫩的（瓷器、皮膚、生態）",
-                    "[adj.] 微妙的、棘手的、需謹慎處理的（局勢、平衡）"
-                ],
-                synonyms: SYNONYM_DICTIONARY["delicate"],
-                lookalikes: LOOKALIKE_DICTIONARY["delicate"],
-                phrasals: [
-                    { phrase: "a delicate balance", meaning: "微妙的平衡" },
-                    { phrase: "a delicate situation", meaning: "棘手／敏感的處境" }
-                ],
-                exampleEn: "Handle that delicate porcelain vase carefully, and keep a delicate balance between speed and accuracy.",
-                exampleZh: "小心拿那個脆弱的瓷器花瓶，並在速度與準確度之間保持微妙的平衡。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-dedicate",
-                word: "dedicate",
-                pos: "vt.",
-                transitivity: "vt. 及物動詞（直接接受詞：dedicate + 時間/心力/作品 + to + 對象）",
-                enDefinition: "To devote time, effort, or oneself entirely to a particular task or purpose; or to formally address a work to someone.",
-                senses: [
-                    "[vt.] 奉獻、致力於（時間、精力、一生）",
-                    "[vt.] 題獻、獻詞（將書、作品獻給某人）"
-                ],
-                synonyms: SYNONYM_DICTIONARY["dedicate"],
-                lookalikes: LOOKALIKE_DICTIONARY["dedicate"],
-                phrasals: [
-                    { phrase: "dedicate oneself / time to + N/V-ing", meaning: "致力於、投身於……（to 為介系詞）" }
-                ],
-                exampleEn: "She dedicated ten years to cybersecurity research and dedicated her first book to her parents.",
-                exampleZh: "她投入十年研究資安，並將她的第一本書題獻給父母。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-constrain",
-                word: "constrain",
-                pos: "vt.",
-                transitivity: "vt. 及物動詞（直接接人或行動為受詞，不需加介系詞）",
-                enDefinition: "To severely restrict the scope, extent, or activity of someone or something.",
-                senses: [
-                    "[vt.] 限制、約束、束縛；強迫、迫使"
-                ],
-                synonyms: SYNONYM_DICTIONARY["constrain"],
-                lookalikes: LOOKALIKE_DICTIONARY["constrain"],
-                phrasals: [],
-                exampleEn: "Tight budgets often constrain small teams from adopting expensive tools immediately.",
-                exampleZh: "吃緊的預算常使小團隊無法立刻採用昂貴的工具。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-deter",
-                word: "deter",
-                pos: "vt.",
-                transitivity: "vt. 及物動詞（直接接人為受詞：deter someone，阻礙某事時可接 from V-ing）",
-                enDefinition: "To discourage someone from doing something by instilling doubt or fear of the consequences.",
-                senses: [
-                    "[vt.] 威懾、嚇阻、阻止"
-                ],
-                synonyms: SYNONYM_DICTIONARY["deter"],
-                lookalikes: LOOKALIKE_DICTIONARY["deter"],
-                phrasals: [],
-                exampleEn: "Clear warning signs help deter unauthorized visitors from entering the server room.",
-                exampleZh: "清楚的警示標誌有助於嚇阻未經授權的訪客進入機房。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-sever",
-                word: "sever",
-                pos: "vt.",
-                transitivity: "vt. 及物動詞（直接接受詞，如 sever ties / sever a cable，無需加介系詞）",
-                enDefinition: "To divide by cutting or slicing suddenly and forcibly; to put an abrupt end to a relationship or connection.",
-                senses: [
-                    "[vt.] 切斷、斬斷；斷絕（關係、聯繫）"
-                ],
-                synonyms: SYNONYM_DICTIONARY["sever"],
-                lookalikes: LOOKALIKE_DICTIONARY["sever"],
-                phrasals: [],
-                exampleEn: "The company severed ties with the unreliable vendor after repeated missed deadlines.",
-                exampleZh: "該公司在多次逾期交貨後，與那家不可靠的供應商斷絕了往來。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-brochure",
-                word: "brochure",
-                pos: "n.",
-                transitivity: "可數名詞（宣傳冊、小冊子）",
-                enDefinition: "A small book or magazine containing pictures and information about a product or service.",
-                senses: [
-                    "[n.] 宣傳小冊子、型錄、旅遊手冊"
-                ],
-                synonyms: [
-                    { word: "pamphlet", nuance: "薄頁宣傳單、小冊子（常為政治或公益議題）" },
-                    { word: "catalog", nuance: "商品目錄冊" }
-                ],
-                lookalikes: LOOKALIKE_DICTIONARY["brochure"],
-                phrasals: [],
-                exampleEn: "Pick up a free travel brochure at the station information desk.",
-                exampleZh: "在車站服務台拿一份免費的旅遊小冊子。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-be-conducive-to",
-                word: "be conducive to",
-                pos: "phr.",
-                transitivity: "形容詞片語（to 為介系詞，後方必須接名詞或動名詞 V-ing）",
-                enDefinition: "Making a certain situation or outcome likely or possible; helpful or favorable to.",
-                senses: [
-                    "[phr.] 有助於……、有益於……（+ N / V-ing）"
-                ],
-                synonyms: [
-                    { word: "contribute to", nuance: "有助於、促成（動詞片語）" },
-                    { word: "beneficial to", nuance: "對……有益的" }
-                ],
-                lookalikes: [],
-                phrasals: [],
-                exampleEn: "A quiet and well-lit room is conducive to productive studying.",
-                exampleZh: "安靜且光線充足的房間有助於高效率的學習。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            },
-            {
-                id: "w-constantly",
-                word: "constantly",
-                pos: "adv.",
-                transitivity: "副詞（修飾動詞或形容詞，表持續不斷地）",
-                enDefinition: "Continuously over a period of time; always or very frequently.",
-                senses: [
-                    "[adv.] 不斷地、頻繁地、持續地"
-                ],
-                synonyms: [
-                    { word: "continuously", nuance: "連續不斷地（中間幾乎無停頓）" },
-                    { word: "frequently", nuance: "頻繁地、經常地" }
-                ],
-                lookalikes: [],
-                phrasals: [],
-                exampleEn: "Technology is constantly evolving, requiring us to keep learning.",
-                exampleZh: "科技不斷演進，要求我們必須持續學習。",
-                mastered: false, quizStreak: 0, nextReviewAt: 0
-            }
-        ];
+        const DEFAULT_ITEMS = [];
 
         function getValidPhrasals(phrasals) {
             if (!Array.isArray(phrasals)) return [];
@@ -815,7 +500,7 @@
             return Array.from(map.values()).slice(0, 6);
         }
 
-        const STORAGE_KEY = "wordmatrix_items_v5";
+        const STORAGE_KEY = "wordmatrix_items_v6";
         const API_KEY_STORAGE = "wordmatrix_gemini_key_v1";
         const SB_URL_STORAGE = "wordmatrix_sb_url_v1";
         const SB_KEY_STORAGE = "wordmatrix_sb_key_v1";
@@ -1967,6 +1652,7 @@ Analyze "${cleanWord}" and return STRICT JSON:
 
         function openBatchModal() {
             document.getElementById("batch-raw-input").value = "";
+            document.getElementById("batch-spell-report").classList.add("hidden");
             document.getElementById("batch-modal").classList.remove("hidden");
         }
         function closeBatchModal() {
@@ -2039,9 +1725,17 @@ ${raw}`;
                 } catch (e) {}
             }
 
-            const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const lines = [...new Set(raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean))];
+            const bad = [];       // {word, suggestions}
+            let skipped = 0;
+            let done = 0;
             for (const line of lines) {
-                const entry = await generateRichEntry(line);
+                done++;
+                btn.textContent = `檢查並加入中 ${done}/${lines.length}...`;
+                if (items.some(it => it.word.toLowerCase() === line.toLowerCase())) { skipped++; continue; }
+                const check = await verifySpellingAndSuggest(line);
+                if (!check.valid) { bad.push({ word: line, suggestions: check.suggestions }); continue; }
+                const entry = await generateRichEntry(line, check.dictData || null);
                 items.unshift(entry);
                 addedEntries.push(entry);
             }
@@ -2051,8 +1745,54 @@ ${raw}`;
             await upsertItemsCloud(addedEntries);
             btn.disabled = false;
             btn.textContent = "批次加入並同步";
+
+            if (bad.length > 0) {
+                // 只保留拼錯的行，讓使用者修正後再按一次
+                document.getElementById("batch-raw-input").value = bad.map(b => b.word).join("\n");
+                renderBatchSpellReport(bad);
+                showToast(`已加入 ${addedEntries.length} 個；${bad.length} 個疑似拼錯，請修正`);
+                return;
+            }
             closeBatchModal();
-            showToast(`已將 ${lines.length} 個單字加入詞庫並同步雲端`);
+            showToast(`已加入 ${addedEntries.length} 個單字並同步雲端${skipped ? `（${skipped} 個已存在略過）` : ""}`);
+        }
+
+        function renderBatchSpellReport(bad) {
+            const box = document.getElementById("batch-spell-report");
+            box.innerHTML = `<p class="text-xs font-bold text-rose-300">⚠️ 以下 ${bad.length} 個字字典查無，可能拼錯（已留在下方輸入框）：</p>` +
+                bad.map(b => `
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-xs font-mono font-bold text-white mr-1">${escapeHtml(b.word)}</span>
+                        ${b.suggestions.length
+                            ? b.suggestions.map(sg => `<button type="button" onclick="batchReplaceWord('${escapeAttr(b.word)}','${escapeAttr(sg)}')" class="px-2 py-0.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 text-xs font-bold">是不是：${escapeHtml(sg)}？</button>`).join("")
+                            : `<span class="text-[11px] text-slate-400">無建議</span>`}
+                        <a href="https://dictionary.cambridge.org/dictionary/english-chinese-traditional/${encodeURIComponent(b.word.toLowerCase())}" target="_blank" rel="noopener" class="text-[11px] text-sky-400 hover:underline">↗ 劍橋</a>
+                        <button type="button" onclick="batchForceAdd('${escapeAttr(b.word)}')" class="text-[11px] text-slate-400 hover:text-slate-200 underline">確認無誤，仍要加入</button>
+                    </div>`).join("");
+            box.classList.remove("hidden");
+        }
+
+        function batchRemoveLine(word) {
+            const ta = document.getElementById("batch-raw-input");
+            ta.value = ta.value.split(/\r?\n/).filter(l => l.trim() !== word).join("\n");
+        }
+
+        function batchReplaceWord(oldWord, newWord) {
+            const ta = document.getElementById("batch-raw-input");
+            ta.value = ta.value.split(/\r?\n/).map(l => l.trim() === oldWord ? newWord : l).join("\n");
+            document.getElementById("batch-spell-report").classList.add("hidden");
+            showToast(`已改為「${newWord}」，請再按一次「批次加入並同步」`);
+        }
+
+        async function batchForceAdd(word) {
+            const entry = await generateRichEntry(word, null);
+            items.unshift(entry);
+            updateDueBadge();
+            renderList();
+            await upsertItemsCloud([entry]);
+            batchRemoveLine(word);
+            document.getElementById("batch-spell-report").classList.add("hidden");
+            showToast(`已強制加入「${word}」；其餘請修正後再按批次加入`);
         }
 
         function exportJsonBackup() {
@@ -2066,13 +1806,31 @@ ${raw}`;
             showToast("已匯出 JSON 備份檔");
         }
 
-        async function resetToDefaultData() {
-            items = JSON.parse(JSON.stringify(DEFAULT_ITEMS)).map(normalizeItem);
+        async function clearAllWords() {
+            if (!confirm("確定要清空「本機＋雲端」全部單字嗎？此動作無法復原。")) return;
+            const btn = document.getElementById("btn-clear-all");
+            if (btn) { btn.disabled = true; btn.textContent = "清空中..."; }
+            items = [];
+            expandedIds.clear();
             saveLocalCache();
             updateDueBadge();
             renderList();
+            let cloudOk = true;
+            if (!sbClient) initSupabaseClient();
+            if (sbClient && navigator.onLine) {
+                try {
+                    setCloudStatus("syncing", "清空雲端中...");
+                    const { error } = await sbClient.from("vocab_items").delete().eq("deck_id", MAIN_DECK_ID);
+                    if (error) throw error;
+                    setCloudStatus("synced", "雲端已同步");
+                } catch (e) {
+                    cloudOk = false;
+                    setCloudStatus("error", "雲端清空失敗");
+                }
+            }
+            if (btn) { btn.disabled = false; btn.textContent = "清空全部單字"; }
             closeBatchModal();
-            await forcePushAllToCloud();
+            showToast(cloudOk ? "已清空全部單字（本機＋雲端）" : "本機已清空，但雲端刪除失敗（請檢查 Supabase 資料表的刪除權限）");
         }
 
         function openCloudModal() {
