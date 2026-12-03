@@ -795,6 +795,9 @@
         function toggleExpandAll() {
             expandAllEnabled = !expandAllEnabled;
             expandedIds.clear();
+            if (expandAllEnabled) {
+                items.forEach(it => hydrateMissingSynonymTranslations(it));
+            }
             const btn = document.getElementById("btn-expand-all");
             if (expandAllEnabled) {
                 btn.className = "px-3.5 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
@@ -806,10 +809,51 @@
             renderList();
         }
 
+        async function translateSynonymToZh(word) {
+            const clean = String(word || "").trim();
+            if (!clean) return "";
+            const inLib = items.find(it => it.word.toLowerCase() === clean.toLowerCase());
+            if (inLib && inLib.senses && inLib.senses.length > 0) {
+                return inLib.senses[0];
+            }
+            try {
+                const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|zh-TW`);
+                if (res.ok) {
+                    const j = await res.json();
+                    const t = j?.responseData?.translatedText;
+                    if (t && t.toLowerCase() !== clean.toLowerCase() && !t.includes("MYMEMORY WARNING")) {
+                        return t;
+                    }
+                }
+            } catch (e) {}
+            return "";
+        }
+
+        async function hydrateMissingSynonymTranslations(item) {
+            if (!item || !Array.isArray(item.synonyms) || item.synonyms.length === 0) return;
+            let changed = false;
+            for (const s of item.synonyms) {
+                if (!s.nuance || s.nuance === "同義可代換詞") {
+                    const zh = await translateSynonymToZh(s.word);
+                    if (zh) {
+                        s.nuance = zh;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                saveLocalCache();
+                renderList();
+                upsertItemsCloud([item]);
+            }
+        }
+
         function toggleRowExpand(id) {
             if (pageMaskEnabled && !flippedIds.has(id)) {
                 flippedIds.add(id);
             }
+            const targetItem = items.find(it => it.id === id);
+            if (targetItem) hydrateMissingSynonymTranslations(targetItem);
             if (expandAllEnabled) {
                 if (expandedIds.has("collapsed-" + id)) {
                     expandedIds.delete("collapsed-" + id);
@@ -937,16 +981,21 @@
                 const extraSenseCount = (item.senses && item.senses.length > 1) ? item.senses.length - 1 : 0;
                 const due = isItemDueForReview(item);
 
-                // A. 同語意可代換詞（附一鍵加入詞庫連結按鈕）
+                // A. 同語意可代換詞（直接顯示該字可代換的中文翻譯）
                 const synList = Array.isArray(item.synonyms) && item.synonyms.length
                     ? item.synonyms
                     : (SYNONYM_DICTIONARY[item.word.toLowerCase()] || []);
                 const synHtml = synList.map(s => {
-                    const inLib = existingSet.has(String(s.word).toLowerCase());
+                    const libItem = items.find(it => it.word.toLowerCase() === String(s.word).toLowerCase());
+                    const inLib = Boolean(libItem);
+                    let displayZh = (s.nuance && s.nuance !== "同義可代換詞") ? s.nuance : "";
+                    if (!displayZh && libItem && libItem.senses && libItem.senses.length > 0) {
+                        displayZh = libItem.senses[0];
+                    }
                     return `<div class="flex items-center justify-between gap-2 text-xs bg-indigo-950/40 border border-indigo-500/30 px-2.5 py-1.5 rounded-lg">
                         <div class="min-w-0">
                             <strong class="text-indigo-200 font-bold">${escapeHtml(s.word)}</strong>
-                            <span class="text-slate-300 ml-1">${escapeHtml(s.nuance || "")}</span>
+                            <span class="text-slate-300 ml-1.5">${escapeHtml(displayZh || "查詢中文翻譯中...")}</span>
                         </div>
                         <button type="button" onclick="quickExtendWord('${escapeAttr(s.word)}', event)" class="shrink-0 px-2 py-0.5 rounded text-[11px] font-bold transition ${inLib ? "bg-slate-700 text-sky-300 hover:bg-slate-600" : "bg-indigo-500/30 hover:bg-indigo-500 text-indigo-100 hover:text-white"}">
                             ${inLib ? "查看詞卡 ↗" : "＋ 加入詞庫"}
@@ -1184,11 +1233,12 @@
 
             const presetSyns = SYNONYM_DICTIONARY[cleanWord.toLowerCase()] || [];
             const synMap = new Map(presetSyns.map(s => [s.word.toLowerCase(), s]));
-            Array.from(synSet).slice(0, 4).forEach(sw => {
+            for (const sw of Array.from(synSet).slice(0, 4)) {
                 if (!synMap.has(sw.toLowerCase())) {
-                    synMap.set(sw.toLowerCase(), { word: sw, nuance: "同義可代換詞" });
+                    const zhNuance = await translateSynonymToZh(sw);
+                    synMap.set(sw.toLowerCase(), { word: sw, nuance: zhNuance });
                 }
-            });
+            }
             result.synonyms = Array.from(synMap.values()).slice(0, 4);
 
             // 3. 翻譯單字本身 + 各詞性釋義為繁體中文（確保多詞性不同翻譯都保留）
@@ -1241,7 +1291,7 @@ Analyze "${cleanWord}" and return STRICT JSON:
   "enDefinition": "Clear English-English definition",
   "senses": ["List Traditional Chinese translations across ALL parts of speech and different meanings, prefixed with [pos]"],
   "phrasals": [{"phrase": "preposition collocation or idiom", "meaning": "Traditional Chinese meaning"}],
-  "synonyms": [{"word": "synonym interchangeable in a specific sense", "nuance": "Traditional Chinese note on when it can replace this word"}],
+  "synonyms": [{"word": "synonym interchangeable in a specific sense", "nuance": "該同義字的繁體中文翻譯（含簡短可代換語境）"}],
   "lookalikes": [{"word": "word differing by 1-2 letters", "diff": "差 1 字 or 差 2 字", "meaning": "pos + Traditional Chinese meaning"}],
   "exampleEn": "natural English example sentence",
   "exampleZh": "Traditional Chinese translation"
@@ -1668,7 +1718,7 @@ Analyze "${cleanWord}" and return STRICT JSON:
 - enDefinition: 英文核心定義
 - senses: 字串陣列（列出各詞性與不同詞義的繁體中文翻譯，前綴詞性如 "[vt.] ..."）
 - phrasals: 物件陣列 [{"phrase": "介系詞或慣用搭配", "meaning": "中文意思"}]（無則填 []）
-- synonyms: 物件陣列 [{"word": "某語意相同時可代換的單字", "nuance": "中文說明何時可代換"}]
+- synonyms: 物件陣列 [{"word": "某語意相同時可代換的單字", "nuance": "該同義字的繁體中文翻譯（含簡短可代換語境）"}]
 - lookalikes: 物件陣列 [{"word": "差1~2個字母的形近字", "diff": "差 1 字 或 差 2 字", "meaning": "詞性+中文意思"}]
 - exampleEn: 英文例句
 - exampleZh: 中文例句
