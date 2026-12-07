@@ -79,7 +79,7 @@
                     </div>
                 </div>
 
-                <!-- 單一詞性分類選單（取代繁雜多組清單，深色高對比下拉選單） -->
+                <!-- 單一詞性分類選單 -->
                 <div class="flex items-center bg-slate-800 px-2.5 py-1 rounded-xl border border-slate-700">
                     <span class="text-xs text-slate-400 mr-1.5">詞性分類：</span>
                     <select id="pos-filter-select" onchange="renderList()" class="bg-slate-800 text-slate-100 text-xs sm:text-sm font-bold py-1 pr-2 rounded-lg focus:outline-none cursor-pointer">
@@ -251,4 +251,1722 @@
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-300 mb-1.5">本次測驗題數</label>
-                        <select id="quiz-count" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border
+                        <select id="quiz-count" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400">
+                            <option value="10">10 題（快速檢定）</option>
+                            <option value="20" selected>20 題（標準一輪）</option>
+                            <option value="999">全部符合條件的單字</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="quiz-pool-info" class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4 text-xs text-slate-300 space-y-1">
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-3">
+                    <button type="button" onclick="closeQuizModal()" class="px-4 py-2.5 rounded-xl bg-slate-700 text-slate-200 text-sm">取消</button>
+                    <button type="button" onclick="startQuizSession()" class="px-6 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-extrabold shadow-lg transition">
+                        開始測驗 🚀
+                    </button>
+                </div>
+            </div>
+
+            <!-- 測驗進行中區 -->
+            <div id="quiz-active-view" class="hidden p-6 space-y-5 overflow-y-auto">
+                <div class="bg-slate-900/90 border border-slate-700 rounded-2xl p-5 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span id="q-type-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 border border-cyan-400/30">語境選擇題</span>
+                        <span id="q-pos-tag" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700"></span>
+                    </div>
+                    <p id="q-prompt-main" class="text-base sm:text-lg font-bold text-white leading-relaxed"></p>
+                    <p id="q-prompt-sub" class="text-xs sm:text-sm text-slate-300 leading-relaxed"></p>
+                </div>
+
+                <div id="q-mc-options" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+
+                <!-- 拼字題輸入區（保留字首與字尾提示） -->
+                <div id="q-spell-box" class="hidden space-y-2.5">
+                    <div class="flex items-center gap-2">
+                        <input id="q-spell-input" type="text" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();submitSpellAnswer();}" placeholder="請依字首字尾提示拼出完整單字..." class="flex-1 bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 text-lg font-mono font-bold text-white focus:outline-none focus:border-amber-400">
+                        <button type="button" id="btn-spell-submit" onclick="submitSpellAnswer()" class="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-extrabold transition">送出答案</button>
+                    </div>
+                    <p id="q-spell-hint" class="text-xs font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-1.5 inline-block"></p>
+                </div>
+
+                <div id="q-feedback-box" class="hidden rounded-2xl p-4 border space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <p id="q-feedback-title" class="text-sm font-extrabold"></p>
+                        <button type="button" id="btn-q-after-speak" onclick="speakQuizPromptWord()" class="text-xs text-sky-400 hover:underline">🔊 聽發音</button>
+                    </div>
+                    <p id="q-feedback-detail" class="text-xs text-slate-200 leading-relaxed"></p>
+                    <div class="pt-2 flex justify-end">
+                        <button type="button" onclick="nextQuizQuestion()" class="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-bold transition">下一題 →</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 測驗結算區 -->
+            <div id="quiz-result-view" class="hidden p-6 space-y-4 text-center overflow-y-auto">
+                <div class="text-4xl">🏆</div>
+                <h3 class="text-xl font-extrabold text-white">本輪小測驗完成！</h3>
+                <p id="quiz-score-summary" class="text-sm text-sky-300 font-semibold"></p>
+                <div id="quiz-wrong-review" class="text-left bg-slate-900/80 border border-slate-700 rounded-2xl p-4 space-y-2 max-h-60 overflow-y-auto"></div>
+                <div class="pt-2 flex items-center justify-center gap-3">
+                    <button type="button" onclick="resetQuizToSetup()" class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-semibold">再測一輪</button>
+                    <button type="button" onclick="closeQuizModal()" class="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold">完成並回到清單</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 3: 批次貼上純英文單字 / 匯出 / 複製 AI 提示詞 -->
+    <div id="batch-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-white">批次匯入單字與資料管理</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">可直接貼上一整排純英文單字（每行一個），自動查多詞性中文、英英、同義詞與形近字</p>
+                </div>
+                <button onclick="closeBatchModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-4 flex-1">
+                <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div class="text-xs text-slate-300 space-y-1">
+                        <p class="font-bold text-sky-400">兩種批次方式：</p>
+                        <p>1. 每行貼一個英文單字，加入前會先檢查拼字；拼錯的會留在輸入框並提供建議，不會被加入。</p>
+                        <p>2. 若希望透過 Gemini 一次產生更豐富的同義辨析 JSON，可點右側「複製 AI 批量生成提示詞」。</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="copyGeminiBatchPrompt()" class="px-3 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition">
+                            ✨ 複製 AI 批量生成提示詞
+                        </button>
+                        <button type="button" onclick="exportJsonBackup()" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold transition">
+                            ⬇ 匯出 JSON 備份
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-semibold text-slate-200">貼上純英文單字（每行一個）或貼上 AI 產出的 JSON 陣列：</label>
+                        <button type="button" id="btn-clear-all" onclick="clearAllWords()" class="text-xs text-rose-400 hover:text-rose-300">清空全部單字</button>
+                    </div>
+                    <div id="batch-spell-report" class="hidden mb-3 bg-rose-950/60 border border-rose-500/50 rounded-2xl p-3.5 space-y-2.5"></div>
+                    <textarea id="batch-raw-input" rows="9" placeholder="例如：&#10;delicate&#10;dedicate&#10;convert&#10;exchange" class="w-full bg-slate-900 border border-slate-700 rounded-2xl p-3.5 text-sm font-mono text-slate-100 focus:outline-none focus:border-sky-500"></textarea>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-slate-700 flex items-center justify-end gap-3">
+                <button type="button" onclick="closeBatchModal()" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-medium">取消</button>
+                <button type="button" id="btn-batch-import" onclick="handleBatchImport()" class="px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold transition">
+                    批次加入並同步
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 4: API Key 設定 -->
+    <div id="api-key-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <h2 class="text-lg font-bold text-white">Gemini API Key 設定（選填）</h2>
+                <button onclick="closeApiKeyModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <p class="text-xs text-slate-300 leading-relaxed">
+                    免填金鑰時，系統會自動查詢線上英英字典、翻譯各詞性中文、抓取同義詞並比對差 1～2 字母形近字；若填入 Gemini API Key，則會進一步提供更細膩的語境代換說明。
+                </p>
+                <input id="api-key-input" type="password" placeholder="貼上 AIza... 金鑰（僅存於本機瀏覽器）" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400">
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeApiKeyModal()" class="px-4 py-2 rounded-xl bg-slate-700 text-slate-200 text-sm">取消</button>
+                    <button type="button" onclick="saveApiKey()" class="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-bold">儲存金鑰</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 5: Supabase 雲端同步設定 -->
+    <div id="cloud-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-700 flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-white">☁️ Supabase 雲端資料庫連線設定</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">已內建你的專屬專案連線參數，電腦與手機開啟同網址即可自動同步</p>
+                </div>
+                <button onclick="closeCloudModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Supabase Project URL</label>
+                    <input id="sb-url-input" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-sky-300 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Publishable Key</label>
+                    <input id="sb-key-input" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-emerald-300 focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="bg-slate-900/75 border border-slate-700/80 rounded-2xl p-3.5 text-xs text-slate-300 space-y-1.5">
+                    <p class="font-bold text-sky-400">雲端同步與重設：</p>
+                    <p>• 若不小心改錯上方連線參數，可點左側「還原預設連線」一鍵恢復。</p>
+                    <p>• 若想把本機單字庫覆蓋上傳至雲端，請點「⬆ 將本機資料上傳覆蓋雲端」。</p>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="resetDefaultCloudConfig()" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs font-semibold transition">
+                            ↺ 還原預設連線
+                        </button>
+                        <button type="button" onclick="forcePushAllToCloud()" class="px-3 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition">
+                            ⬆ 本機覆蓋雲端
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeCloudModal()" class="px-4 py-2 rounded-xl bg-slate-700 text-slate-200 text-sm">關閉</button>
+                        <button type="button" onclick="saveCloudConfigAndSync()" class="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold">儲存並同步</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast 通知 -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-2xl bg-slate-800 border border-sky-400/40 text-white text-xs sm:text-sm font-semibold shadow-2xl opacity-0 pointer-events-none transition-all duration-300"></div>
+
+    <script>
+        const DEFAULT_SUPABASE_URL = "https://nmyfhaahzuddjdbesnjp.supabase.co";
+        const DEFAULT_SUPABASE_KEY = "sb_publishable_YWamlLG1DtAI2_FYsTKbyQ_69JpLQjW";
+        const MAIN_DECK_ID = "deck-master-main";
+
+        // ==========================================
+        // 1. 編輯距離（Levenshtein Distance）：自動抓出差 1～2 個字母的單字
+        // ==========================================
+        function editDistance(a, b) {
+            const s = String(a || "").toLowerCase();
+            const t = String(b || "").toLowerCase();
+            const m = s.length, n = t.length;
+            if (Math.abs(m - n) > 2) return 99;
+            const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+            for (let i = 0; i <= m; i++) dp[i][0] = i;
+            for (let j = 0; j <= n; j++) dp[0][j] = j;
+            for (let i = 1; i <= m; i++) {
+                for (let j = 1; j <= n; j++) {
+                    const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+                    dp[i][j] = Math.min(
+                        dp[i - 1][j] + 1,
+                        dp[i][j - 1] + 1,
+                        dp[i - 1][j - 1] + cost
+                    );
+                }
+            }
+            return dp[m][n];
+        }
+
+        const LOOKALIKE_DICTIONARY = {};
+        const SYNONYM_DICTIONARY = {};
+        const DEFAULT_ITEMS = [];
+
+        function getValidPhrasals(phrasals) {
+            if (!Array.isArray(phrasals)) return [];
+            return phrasals.filter(p => {
+                if (!p || !p.phrase) return false;
+                const ph = String(p.phrase).trim();
+                const mn = String(p.meaning || "").trim();
+                if (!ph) return false;
+                if (ph.includes("up / off / on") || mn.includes("常見搭配／片語延伸")) return false;
+                return true;
+            });
+        }
+
+        function computeLookalikesForWord(word, existingList) {
+            const clean = String(word || "").trim().toLowerCase();
+            const map = new Map();
+            if (Array.isArray(existingList)) {
+                existingList.forEach(x => {
+                    if (x && x.word) map.set(String(x.word).toLowerCase(), x);
+                });
+            }
+            if (LOOKALIKE_DICTIONARY[clean]) {
+                LOOKALIKE_DICTIONARY[clean].forEach(x => {
+                    if (!map.has(x.word.toLowerCase())) map.set(x.word.toLowerCase(), x);
+                });
+            }
+            for (const item of items) {
+                const w = String(item.word || "").trim();
+                if (!w || w.includes(" ") || w.toLowerCase() === clean) continue;
+                const dist = editDistance(clean, w);
+                if (dist >= 1 && dist <= 2 && !map.has(w.toLowerCase())) {
+                    map.set(w.toLowerCase(), {
+                        word: w,
+                        diff: `差 ${dist} 字`,
+                        meaning: `${item.pos || ""} ${(item.senses || [])[0] || ""}`.trim()
+                    });
+                }
+            }
+            return Array.from(map.values()).slice(0, 6);
+        }
+
+        const STORAGE_KEY = "wordmatrix_items_v6";
+        const API_KEY_STORAGE = "wordmatrix_gemini_key_v1";
+        const SB_URL_STORAGE = "wordmatrix_sb_url_v1";
+        const SB_KEY_STORAGE = "wordmatrix_sb_key_v1";
+
+        let items = [];
+        let currentFilter = "all";
+        let pageMaskEnabled = false;
+        let expandAllEnabled = false;
+        let expandedIds = new Set();
+        let flippedIds = new Set();
+        let sbClient = null;
+
+        function getSupabaseConfig() {
+            const rawUrl = (localStorage.getItem(SB_URL_STORAGE) || "").trim();
+            const rawKey = (localStorage.getItem(SB_KEY_STORAGE) || "").trim();
+            const validUrl = rawUrl.startsWith("https://") ? rawUrl : DEFAULT_SUPABASE_URL;
+            const validKey = rawKey.length > 20 ? rawKey : DEFAULT_SUPABASE_KEY;
+            return { url: validUrl, key: validKey };
+        }
+
+        function initSupabaseClient() {
+            const { url, key } = getSupabaseConfig();
+            if (!url || !key || !window.supabase) {
+                sbClient = null;
+                setCloudStatus("offline", "本機離線模式");
+                return null;
+            }
+            try {
+                sbClient = window.supabase.createClient(url, key);
+                return sbClient;
+            } catch (e) {
+                sbClient = null;
+                setCloudStatus("error", "連線設定錯誤");
+                return null;
+            }
+        }
+
+        function setCloudStatus(state, text) {
+            const dot = document.getElementById("cloud-status-dot");
+            const label = document.getElementById("cloud-status-text");
+            if (!dot || !label) return;
+            label.textContent = text;
+            if (state === "synced") {
+                dot.className = "w-2 h-2 rounded-full bg-emerald-400";
+            } else if (state === "syncing") {
+                dot.className = "w-2 h-2 rounded-full bg-sky-400 animate-ping";
+            } else if (state === "offline") {
+                dot.className = "w-2 h-2 rounded-full bg-amber-400";
+            } else {
+                dot.className = "w-2 h-2 rounded-full bg-rose-400";
+            }
+        }
+
+        function isItemDueForReview(item) {
+            if (!item.mastered) return false;
+            if (!item.nextReviewAt) return false;
+            return Date.now() >= Number(item.nextReviewAt);
+        }
+
+        function normalizeItem(it) {
+            return {
+                id: it.id || ("w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6)),
+                word: it.word || "",
+                pos: it.pos || "",
+                transitivity: it.transitivity || "",
+                enDefinition: it.enDefinition || "",
+                senses: Array.isArray(it.senses) ? it.senses : [],
+                synonyms: Array.isArray(it.synonyms) ? it.synonyms : [],
+                lookalikes: Array.isArray(it.lookalikes) ? it.lookalikes : [],
+                phrasals: getValidPhrasals(it.phrasals),
+                exampleEn: it.exampleEn || "",
+                exampleZh: it.exampleZh || "",
+                mastered: Boolean(it.mastered),
+                quizStreak: Number(it.quizStreak || 0),
+                nextReviewAt: Number(it.nextReviewAt || 0)
+            };
+        }
+
+        function loadLocalCache() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        items = parsed.map(normalizeItem);
+                        return true;
+                    }
+                }
+            } catch (e) {}
+            items = JSON.parse(JSON.stringify(DEFAULT_ITEMS)).map(normalizeItem);
+            return false;
+        }
+
+        function saveLocalCache() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+            } catch (e) {}
+        }
+
+        function serializeItemForCloud(it) {
+            return {
+                id: it.id,
+                deck_id: MAIN_DECK_ID,
+                word: it.word,
+                pos: it.pos || "",
+                senses: it.senses || [],
+                phrasals: getValidPhrasals(it.phrasals),
+                morphology: {
+                    root: "",
+                    family: [],
+                    _meta: {
+                        transitivity: it.transitivity || "",
+                        enDefinition: it.enDefinition || "",
+                        synonyms: it.synonyms || [],
+                        lookalikes: it.lookalikes || [],
+                        quizStreak: it.quizStreak || 0,
+                        nextReviewAt: it.nextReviewAt || 0
+                    }
+                },
+                example_en: it.exampleEn || "",
+                example_zh: it.exampleZh || "",
+                mastered: Boolean(it.mastered),
+                updated_at: new Date().toISOString()
+            };
+        }
+
+        // 帶 8 秒逾時保護的雲端同步，絕不卡死畫面
+        async function syncWithCloud(manualNotify = false) {
+            if (!sbClient) initSupabaseClient();
+            if (!sbClient || !navigator.onLine) {
+                setCloudStatus("offline", "離線快取中");
+                return;
+            }
+
+            setCloudStatus("syncing", "雲端同步中...");
+            const timeoutPromise = new Promise((_, reject) =>
+                setTimeout(() => reject(new Error("連線逾時")), 8000)
+            );
+
+            try {
+                const fetchPromise = (async () => {
+                    const { data: cloudItems, error: iErr } = await sbClient
+                        .from("vocab_items")
+                        .select("*")
+                        .order("updated_at", { ascending: false });
+                    if (iErr) throw iErr;
+
+                    if (!cloudItems || cloudItems.length === 0) {
+                        await pushAllToCloud();
+                        setCloudStatus("synced", "雲端已同步");
+                        if (manualNotify) showToast("已將單字庫同步至雲端！");
+                        return;
+                    }
+
+                    const localMap = new Map();
+                    items.forEach(it => localMap.set(it.id, it));
+
+                    const mergedMap = new Map();
+                    cloudItems.forEach(ci => {
+                        const meta = ci.morphology?._meta || {};
+                        const localPrev = localMap.get(ci.id) || {};
+                        const norm = normalizeItem({
+                            id: ci.id,
+                            word: ci.word,
+                            pos: ci.pos || localPrev.pos || "",
+                            transitivity: ci.transitivity || meta.transitivity || localPrev.transitivity || "",
+                            enDefinition: ci.en_definition || meta.enDefinition || localPrev.enDefinition || "",
+                            synonyms: meta.synonyms || localPrev.synonyms || [],
+                            lookalikes: meta.lookalikes || localPrev.lookalikes || [],
+                            senses: Array.isArray(ci.senses) ? ci.senses : [],
+                            phrasals: Array.isArray(ci.phrasals) ? ci.phrasals : [],
+                            exampleEn: ci.example_en || "",
+                            exampleZh: ci.example_zh || "",
+                            mastered: Boolean(ci.mastered),
+                            quizStreak: meta.quizStreak ?? localPrev.quizStreak ?? 0,
+                            nextReviewAt: meta.nextReviewAt ?? localPrev.nextReviewAt ?? 0
+                        });
+                        mergedMap.set(norm.word.toLowerCase(), norm);
+                    });
+
+                    items = Array.from(mergedMap.values());
+                    saveLocalCache();
+                    updateDueBadge();
+                    renderList();
+                    setCloudStatus("synced", "雲端已同步");
+                    if (manualNotify) showToast("已從雲端更新最新單字庫！");
+                })();
+
+                await Promise.race([fetchPromise, timeoutPromise]);
+            } catch (err) {
+                console.warn("Cloud sync error:", err);
+                setCloudStatus("offline", "離線快取中");
+                if (manualNotify) {
+                    showToast("雲端連線失敗（" + (err?.message || "Failed to fetch") + "），目前使用本機快取");
+                }
+            }
+        }
+
+        async function pushAllToCloud() {
+            if (!sbClient) return;
+            const { error: dErr } = await sbClient.from("vocab_decks").upsert({
+                id: MAIN_DECK_ID,
+                name: "WordMatrix 總詞庫",
+                sort_order: 0,
+                updated_at: new Date().toISOString()
+            });
+            if (dErr) throw dErr;
+
+            if (items.length > 0) {
+                const rows = items.map(it => serializeItemForCloud(it));
+                const { error } = await sbClient.from("vocab_items").upsert(rows);
+                if (error) throw error;
+            }
+        }
+
+        async function upsertItemsCloud(targetItems) {
+            saveLocalCache();
+            if (!sbClient || !navigator.onLine || !targetItems || targetItems.length === 0) {
+                setCloudStatus("offline", "已存本機（待同步）");
+                return;
+            }
+            setCloudStatus("syncing", "同步詞條中...");
+            try {
+                await sbClient.from("vocab_decks").upsert({
+                    id: MAIN_DECK_ID,
+                    name: "WordMatrix 總詞庫",
+                    sort_order: 0,
+                    updated_at: new Date().toISOString()
+                });
+                const rows = targetItems.map(it => serializeItemForCloud(it));
+                const { error } = await sbClient.from("vocab_items").upsert(rows);
+                if (error) throw error;
+                setCloudStatus("synced", "雲端已同步");
+            } catch (e) {
+                setCloudStatus("offline", "已存本機（待同步）");
+            }
+        }
+
+        async function deleteItemCloud(itemId) {
+            saveLocalCache();
+            if (!sbClient || !navigator.onLine) return;
+            try {
+                await sbClient.from("vocab_items").delete().eq("id", itemId);
+                setCloudStatus("synced", "雲端已同步");
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 3. 詞性分類篩選與列表渲染
+        // ==========================================
+        function matchesPosCategory(item, category) {
+            if (!category || category === "all") return true;
+            const p = String(item.pos || "").toLowerCase();
+            if (category === "vt") return p.includes("vt");
+            if (category === "vi") return p.includes("vi");
+            if (category === "n") return /\bn\./.test(p) || p.includes("名詞");
+            if (category === "adj") return p.includes("adj");
+            if (category === "adv") return p.includes("adv");
+            if (category === "phr") return p.includes("phr") || p.includes("片語") || item.word.includes(" ");
+            return true;
+        }
+
+        function updateDueBadge() {
+            const needCount = items.filter(it => !it.mastered || isItemDueForReview(it)).length;
+            const badge = document.getElementById("quiz-due-badge");
+            if (badge) badge.textContent = String(needCount);
+        }
+
+        function setFilter(mode) {
+            currentFilter = mode;
+            ["all", "rusty", "due", "mastered"].forEach(k => {
+                const btn = document.getElementById(`filter-${k}`);
+                if (!btn) return;
+                if (k === mode) {
+                    btn.className = "px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold transition";
+                } else {
+                    btn.className = k === "due"
+                        ? "px-2.5 py-1 rounded-lg text-amber-300 hover:text-amber-200 font-semibold transition"
+                        : "px-2.5 py-1 rounded-lg text-slate-300 hover:text-white font-semibold transition";
+                }
+            });
+            renderList();
+        }
+
+        function clearSearch() {
+            document.getElementById("search-input").value = "";
+            renderList();
+        }
+
+        function togglePageMask() {
+            pageMaskEnabled = !pageMaskEnabled;
+            flippedIds.clear();
+            const btn = document.getElementById("btn-mask-toggle");
+            if (pageMaskEnabled) {
+                btn.className = "px-3.5 py-2 rounded-xl bg-indigo-500 text-white text-xs sm:text-sm font-bold transition flex items-center gap-1.5 shadow";
+                btn.innerHTML = `<span>👁 取消整頁遮蔽</span>`;
+            } else {
+                btn.className = "px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
+                btn.innerHTML = `<span>🙈 整頁遮蔽釋義（點列翻開）</span>`;
+            }
+            renderList();
+        }
+
+        function toggleExpandAll() {
+            expandAllEnabled = !expandAllEnabled;
+            expandedIds.clear();
+            if (expandAllEnabled) {
+                items.forEach(it => hydrateMissingSynonymTranslations(it));
+            }
+            const btn = document.getElementById("btn-expand-all");
+            if (expandAllEnabled) {
+                btn.className = "px-3.5 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
+                btn.innerHTML = `<span>📕 整頁收合詳解</span>`;
+            } else {
+                btn.className = "px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
+                btn.innerHTML = `<span>📖 整頁展開全部詳解</span>`;
+            }
+            renderList();
+        }
+
+        async function translateSynonymToZh(word) {
+            const clean = String(word || "").trim();
+            if (!clean) return "";
+            const inLib = items.find(it => it.word.toLowerCase() === clean.toLowerCase());
+            if (inLib && inLib.senses && inLib.senses.length > 0) {
+                return inLib.senses[0];
+            }
+            try {
+                const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|zh-TW`);
+                if (res.ok) {
+                    const j = await res.json();
+                    const t = j?.responseData?.translatedText;
+                    if (t && t.toLowerCase() !== clean.toLowerCase() && !t.includes("MYMEMORY WARNING")) {
+                        return t;
+                    }
+                }
+            } catch (e) {}
+            return "";
+        }
+
+        async function hydrateMissingSynonymTranslations(item) {
+            if (!item || !Array.isArray(item.synonyms) || item.synonyms.length === 0) return;
+            let changed = false;
+            for (const s of item.synonyms) {
+                if (!s.nuance || s.nuance === "同義可代換詞") {
+                    const zh = await translateSynonymToZh(s.word);
+                    if (zh) {
+                        s.nuance = zh;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                saveLocalCache();
+                renderList();
+                upsertItemsCloud([item]);
+            }
+        }
+
+        function toggleRowExpand(id) {
+            if (pageMaskEnabled && !flippedIds.has(id)) {
+                flippedIds.add(id);
+            }
+            const targetItem = items.find(it => it.id === id);
+            if (targetItem) hydrateMissingSynonymTranslations(targetItem);
+            if (expandAllEnabled) {
+                if (expandedIds.has("collapsed-" + id)) {
+                    expandedIds.delete("collapsed-" + id);
+                } else {
+                    expandedIds.add("collapsed-" + id);
+                }
+            } else {
+                if (expandedIds.has(id)) {
+                    expandedIds.delete(id);
+                } else {
+                    expandedIds.add(id);
+                }
+            }
+            renderList();
+        }
+
+        async function toggleMastered(id, event) {
+            event.stopPropagation();
+            const found = items.find(it => it.id === id);
+            if (!found) return;
+            found.mastered = !found.mastered;
+            if (found.mastered) {
+                found.quizStreak = Math.max(1, found.quizStreak || 1);
+                found.nextReviewAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+            } else {
+                found.quizStreak = 0;
+                found.nextReviewAt = 0;
+            }
+            updateDueBadge();
+            renderList();
+            await upsertItemsCloud([found]);
+        }
+
+        async function deleteItem(id, event) {
+            event.stopPropagation();
+            const idx = items.findIndex(it => it.id === id);
+            if (idx !== -1) items.splice(idx, 1);
+            updateDueBadge();
+            renderList();
+            showToast("已從清單移除此單字");
+            await deleteItemCloud(id);
+        }
+
+        function speakWord(text, event) {
+            if (event) event.stopPropagation();
+            if (!("speechSynthesis" in window)) return;
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = "en-US";
+            u.rate = 1.0;
+            window.speechSynthesis.speak(u);
+        }
+
+        async function quickExtendWord(targetWord, event) {
+            if (event) event.stopPropagation();
+            const clean = String(targetWord || "").trim();
+            if (!clean) return;
+
+            const existing = items.find(it => it.word.toLowerCase() === clean.toLowerCase());
+            if (existing) {
+                expandedIds.add(existing.id);
+                document.getElementById("pos-filter-select").value = "all";
+                setFilter("all");
+                showToast(`「${clean}」已在詞庫中，已為你展開該詞條！`);
+                return;
+            }
+
+            showToast(`⏳ 正在自動查詢並加入延伸單字「${clean}」...`);
+            const newEntry = await generateRichEntry(clean);
+            items.unshift(newEntry);
+            expandedIds.add(newEntry.id);
+            updateDueBadge();
+            renderList();
+            await upsertItemsCloud([newEntry]);
+            showToast(`✨ 已將延伸單字「${clean}」加入詞庫並同步雲端！`);
+        }
+
+        function renderList() {
+            const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
+            const posCat = document.getElementById("pos-filter-select").value;
+            const compact = document.getElementById("compact-toggle").checked;
+            const container = document.getElementById("word-list-container");
+            const emptyState = document.getElementById("empty-state");
+
+            const filtered = items.filter(item => {
+                if (!matchesPosCategory(item, posCat)) return false;
+                const due = isItemDueForReview(item);
+                if (currentFilter === "rusty" && item.mastered) return false;
+                if (currentFilter === "due" && !due) return false;
+                if (currentFilter === "mastered" && (!item.mastered || due)) return false;
+                if (!q) return true;
+
+                const sensesStr = (item.senses || []).join(" ");
+                const synStr = (item.synonyms || []).map(s => `${s.word} ${s.nuance || ""}`).join(" ");
+                const lookStr = (item.lookalikes || []).map(l => `${l.word} ${l.meaning || ""}`).join(" ");
+                const phrasalStr = getValidPhrasals(item.phrasals).map(p => `${p.phrase} ${p.meaning}`).join(" ");
+
+                const hay = `${item.word} ${item.pos} ${item.transitivity || ""} ${item.enDefinition || ""} ${sensesStr} ${synStr} ${lookStr} ${phrasalStr} ${item.exampleEn} ${item.exampleZh}`.toLowerCase();
+                return hay.includes(q);
+            });
+
+            const masteredCount = items.filter(i => i.mastered && !isItemDueForReview(i)).length;
+            const dueCount = items.filter(i => isItemDueForReview(i)).length;
+            document.getElementById("stats-summary").textContent =
+                `顯示 ${filtered.length} / ${items.length} 詞 · 穩固熟記 ${masteredCount} 詞${dueCount > 0 ? ` · 到期需複習 ${dueCount} 詞` : ""}`;
+
+            if (filtered.length === 0) {
+                container.innerHTML = "";
+                emptyState.classList.remove("hidden");
+                return;
+            }
+            emptyState.classList.add("hidden");
+
+            const existingSet = new Set(items.map(it => it.word.toLowerCase()));
+
+            container.innerHTML = filtered.map((item, idx) => {
+                const isMasked = pageMaskEnabled && !flippedIds.has(item.id);
+                const maskClass = isMasked ? "blur-mask" : "";
+                const isExpanded = expandAllEnabled
+                    ? !expandedIds.has("collapsed-" + item.id)
+                    : expandedIds.has(item.id);
+
+                const primarySense = (item.senses && item.senses.length > 0) ? item.senses[0] : "（點擊展開查看釋義）";
+                const extraSenseCount = (item.senses && item.senses.length > 1) ? item.senses.length - 1 : 0;
+                const due = isItemDueForReview(item);
+
+                const synList = Array.isArray(item.synonyms) && item.synonyms.length
+                    ? item.synonyms
+                    : (SYNONYM_DICTIONARY[item.word.toLowerCase()] || []);
+                const synHtml = synList.map(s => {
+                    const libItem = items.find(it => it.word.toLowerCase() === String(s.word).toLowerCase());
+                    const inLib = Boolean(libItem);
+                    let displayZh = (s.nuance && s.nuance !== "同義可代換詞") ? s.nuance : "";
+                    if (!displayZh && libItem && libItem.senses && libItem.senses.length > 0) {
+                        displayZh = libItem.senses[0];
+                    }
+                    return `<div class="flex items-center justify-between gap-2 text-xs bg-indigo-950/40 border border-indigo-500/30 px-2.5 py-1.5 rounded-lg">
+                        <div class="min-w-0">
+                            <strong class="text-indigo-200 font-bold">${escapeHtml(s.word)}</strong>
+                            <span class="text-slate-300 ml-1.5">${escapeHtml(displayZh || "查詢中文翻譯中...")}</span>
+                        </div>
+                        <button type="button" onclick="quickExtendWord('${escapeAttr(s.word)}', event)" class="shrink-0 px-2 py-0.5 rounded text-[11px] font-bold transition ${inLib ? "bg-slate-700 text-sky-300 hover:bg-slate-600" : "bg-indigo-500/30 hover:bg-indigo-500 text-indigo-100 hover:text-white"}">
+                            ${inLib ? "查看詞卡 ↗" : "＋ 加入詞庫"}
+                        </button>
+                    </div>`;
+                }).join("");
+
+                const lookalikesList = computeLookalikesForWord(item.word, item.lookalikes);
+                const lookalikeHtml = lookalikesList.map(l => {
+                    const inLib = existingSet.has(String(l.word).toLowerCase());
+                    return `<div class="flex items-center justify-between gap-2 text-xs bg-rose-950/35 border border-rose-500/30 px-2.5 py-1.5 rounded-lg">
+                        <div class="min-w-0">
+                            <strong class="text-rose-200 font-bold">${escapeHtml(l.word)}</strong>
+                            <span class="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 mx-1">${escapeHtml(l.diff || "形近字")}</span>
+                            <span class="text-slate-300">${escapeHtml(l.meaning || "")}</span>
+                        </div>
+                        <button type="button" onclick="quickExtendWord('${escapeAttr(l.word)}', event)" class="shrink-0 px-2 py-0.5 rounded text-[11px] font-bold transition ${inLib ? "bg-slate-700 text-sky-300 hover:bg-slate-600" : "bg-rose-500/30 hover:bg-rose-500 text-rose-100 hover:text-white"}">
+                            ${inLib ? "查看詞卡 ↗" : "＋ 加入詞庫"}
+                        </button>
+                    </div>`;
+                }).join("");
+
+                const validPhrasals = getValidPhrasals(item.phrasals);
+                const hasPhrasals = validPhrasals.length > 0;
+                const phrasalChips = validPhrasals.map(p =>
+                    `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs">
+                        <strong class="text-amber-300 font-semibold">${escapeHtml(p.phrase)}</strong>
+                        <span class="text-slate-300">${escapeHtml(p.meaning)}</span>
+                    </span>`
+                ).join("");
+
+                const sensesListHtml = (item.senses || []).map((s, sIdx) =>
+                    `<li class="text-xs sm:text-sm text-slate-100 leading-relaxed">
+                        <span class="text-sky-400 font-bold mr-1">${sIdx + 1}.</span>${escapeHtml(s)}
+                    </li>`
+                ).join("");
+
+                let statusBtnHtml = "";
+                if (due) {
+                    statusBtnHtml = `<button type="button" onclick="toggleMastered('${item.id}', event)" class="px-2.5 py-1 rounded-lg text-xs font-bold border bg-amber-500/20 border-amber-400/50 text-amber-300" title="已過複習週期，建議重測">⏰ 到期重測</button>`;
+                } else if (item.mastered) {
+                    statusBtnHtml = `<button type="button" onclick="toggleMastered('${item.id}', event)" class="px-2.5 py-1 rounded-lg text-xs font-bold border bg-emerald-500/20 border-emerald-500/40 text-emerald-300" title="點擊可切回待測驗">✓ 通過熟記</button>`;
+                } else {
+                    statusBtnHtml = `<button type="button" onclick="toggleMastered('${item.id}', event)" class="px-2.5 py-1 rounded-lg text-xs font-bold border bg-slate-700/60 border-slate-600 text-slate-300 hover:border-emerald-400" title="測驗答對會自動升級為熟記">待測驗</button>`;
+                }
+
+                return `
+                <article onclick="toggleRowExpand('${item.id}')" class="reveal-on-hover ${!isMasked ? "revealed" : ""} bg-slate-800/75 hover:bg-slate-800 border ${due ? "border-amber-400/40" : (item.mastered ? "border-emerald-500/30" : "border-slate-700/80")} rounded-2xl ${compact ? "px-4 py-2.5" : "px-5 py-3.5"} transition cursor-pointer shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+                            <span class="text-xs font-mono text-slate-500 w-6 shrink-0">${idx + 1}.</span>
+                            <span class="text-lg sm:text-xl font-extrabold text-white tracking-tight">${escapeHtml(item.word)}</span>
+                            <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">${escapeHtml(item.pos || "詞彙")}</span>
+                            <span class="${maskClass} text-sm sm:text-base font-semibold text-sky-200 truncate max-w-md">${escapeHtml(primarySense)}</span>
+                            ${extraSenseCount > 0 ? `<span class="${maskClass} text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">+${extraSenseCount} 義</span>` : ""}
+                        </div>
+
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" onclick="speakWord('${escapeAttr(item.word)}', event)" class="p-1.5 rounded-lg bg-slate-700/70 hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 transition" title="發音">🔊</button>
+                            ${statusBtnHtml}
+                            <button type="button" onclick="deleteItem('${item.id}', event)" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition" title="刪除">🗑</button>
+                            <span class="text-xs text-slate-400 ml-1">${isExpanded ? "▲ 收合" : "▼ 詳解"}</span>
+                        </div>
+                    </div>
+
+                    ${isExpanded ? `
+                    <div class="mt-3.5 pt-3.5 border-t border-slate-700/70 grid grid-cols-1 lg:grid-cols-12 gap-4 ${maskClass}">
+                        <div class="lg:col-span-6 space-y-2.5">
+                            ${sensesListHtml ? `
+                            <div class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3">
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-sky-400 mb-1">1. 中文翻譯（各詞性與不同詞義）</div>
+                                <ul class="space-y-1">${sensesListHtml}</ul>
+                            </div>` : ""}
+
+                            ${item.enDefinition ? `
+                            <div class="bg-cyan-950/40 border border-cyan-500/30 rounded-xl p-3 space-y-1">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">2. 英英解釋（English Definition）</span>
+                                    <button type="button" onclick="speakWord('${escapeAttr(item.enDefinition)}', event)" class="text-[11px] text-cyan-300 hover:underline">朗讀英英</button>
+                                </div>
+                                <p class="text-xs sm:text-sm text-cyan-50 leading-relaxed">${escapeHtml(item.enDefinition)}</p>
+                            </div>` : ""}
+
+                            ${(hasPhrasals || item.transitivity) ? `
+                            <div class="bg-amber-950/20 border border-amber-500/25 rounded-xl p-3 space-y-2">
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">3. 介系詞、慣用詞搭配與及物性</div>
+                                ${item.transitivity ? `<p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(item.transitivity)}</p>` : ""}
+                                ${hasPhrasals ? `<div class="flex flex-wrap gap-1.5">${phrasalChips}</div>` : ""}
+                            </div>` : ""}
+
+                            ${(item.exampleEn || item.exampleZh) ? `
+                            <div class="bg-slate-900/75 rounded-xl p-3 border border-slate-700/60 space-y-1">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="text-xs sm:text-sm text-slate-100 leading-relaxed">${escapeHtml(item.exampleEn || "")}</p>
+                                    <button type="button" onclick="speakWord('${escapeAttr(item.exampleEn || "")}', event)" class="text-xs text-sky-400 hover:underline shrink-0">朗讀例句</button>
+                                </div>
+                                ${item.exampleZh ? `<p class="text-xs text-slate-400">${escapeHtml(item.exampleZh)}</p>` : ""}
+                            </div>` : ""}
+                        </div>
+
+                        <div class="lg:col-span-6 space-y-3">
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 mb-1.5">🔗 類似延伸 A｜某語意相同時可代換的單字（點按鈕直接加入詞庫）</div>
+                                ${synHtml ? `<div class="space-y-1.5">${synHtml}</div>` : `<p class="text-xs text-slate-500 bg-slate-900/40 rounded-lg px-3 py-2">暫無同義代換紀錄</p>`}
+                            </div>
+
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-rose-300 mb-1.5">⚠️ 類似延伸 B｜差 1～2 個英文字母的形近字（點按鈕直接加入詞庫）</div>
+                                ${lookalikeHtml ? `<div class="space-y-1.5">${lookalikeHtml}</div>` : `<p class="text-xs text-slate-500 bg-slate-900/40 rounded-lg px-3 py-2">目前無差 1～2 個字母的易混淆字</p>`}
+                            </div>
+                        </div>
+                    </div>` : ""}
+                </article>`;
+            }).join("");
+        }
+
+        // ==========================================
+        // 4. 拼字錯誤驗證與自動查詢
+        // ==========================================
+        function getApiKey() {
+            return localStorage.getItem(API_KEY_STORAGE) || "";
+        }
+        function openApiKeyModal() {
+            document.getElementById("api-key-input").value = getApiKey();
+            document.getElementById("api-key-modal").classList.remove("hidden");
+        }
+        function closeApiKeyModal() {
+            document.getElementById("api-key-modal").classList.add("hidden");
+        }
+        function saveApiKey() {
+            const val = document.getElementById("api-key-input").value.trim();
+            localStorage.setItem(API_KEY_STORAGE, val);
+            closeApiKeyModal();
+            showToast(val ? "已儲存 Gemini API Key" : "已清除 API Key");
+        }
+
+        function clearSpellAlert() {
+            document.getElementById("spell-alert-box").classList.add("hidden");
+        }
+
+        async function verifySpellingAndSuggest(word) {
+            const clean = word.trim();
+            if (!clean || clean.includes(" ")) return { valid: true, suggestions: [] };
+
+            try {
+                const dictRes = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean.toLowerCase())}`);
+                if (dictRes.ok) {
+                    const data = await dictRes.json();
+                    return { valid: true, dictData: data, suggestions: [] };
+                }
+            } catch (e) {
+                if (!navigator.onLine) return { valid: true, suggestions: [] };
+            }
+
+            let suggestions = [];
+            try {
+                const sugRes = await fetch(`https://api.datamuse.com/sug?s=${encodeURIComponent(clean)}&max=5`);
+                if (sugRes.ok) {
+                    const sugJson = await sugRes.json();
+                    suggestions = (sugJson || []).map(x => x.word).filter(Boolean);
+                }
+            } catch (e) {}
+
+            Object.keys(LOOKALIKE_DICTIONARY).forEach(k => {
+                if (editDistance(clean, k) <= 2 && !suggestions.includes(k)) {
+                    suggestions.unshift(k);
+                }
+            });
+
+            return { valid: false, suggestions: suggestions.slice(0, 5) };
+        }
+
+        async function fetchDictionaryTranslateAndSynonyms(cleanWord, preloadedDictData = null) {
+            const result = {
+                pos: "",
+                transitivity: "",
+                enDefinition: "",
+                senses: [],
+                synonyms: [],
+                phrasals: [],
+                exampleEn: "",
+                exampleZh: ""
+            };
+
+            let dictData = preloadedDictData;
+            if (!dictData && !cleanWord.includes(" ")) {
+                try {
+                    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleanWord.toLowerCase())}`);
+                    if (res.ok) dictData = await res.json();
+                } catch (e) {}
+            }
+
+            const rawDefsByPos = [];
+            const synSet = new Set();
+
+            if (Array.isArray(dictData) && dictData[0]?.meanings) {
+                const posList = [];
+                dictData[0].meanings.forEach(m => {
+                    const mapPos = { noun: "n.", verb: "v.", adjective: "adj.", adverb: "adv.", preposition: "prep." };
+                    const shortPos = mapPos[m.partOfSpeech] || m.partOfSpeech || "";
+                    if (shortPos && !posList.includes(shortPos)) posList.push(shortPos);
+
+                    (m.synonyms || []).slice(0, 4).forEach(s => synSet.add(s));
+                    (m.definitions || []).slice(0, 2).forEach(d => {
+                        if (d.definition && rawDefsByPos.length < 4) {
+                            rawDefsByPos.push({ shortPos, fullPos: m.partOfSpeech, def: d.definition });
+                        }
+                        (d.synonyms || []).slice(0, 3).forEach(s => synSet.add(s));
+                        if (!result.exampleEn && d.example) result.exampleEn = d.example;
+                    });
+                });
+                result.pos = posList.join(" / ");
+                result.enDefinition = rawDefsByPos.map(x => `(${x.fullPos}) ${x.def}`).join(" | ");
+            }
+
+            if (synSet.size === 0 && !cleanWord.includes(" ")) {
+                try {
+                    const sRes = await fetch(`https://api.datamuse.com/words?rel_syn=${encodeURIComponent(cleanWord)}&max=4`);
+                    if (sRes.ok) {
+                        const sJson = await sRes.json();
+                        (sJson || []).forEach(x => { if (x.word) synSet.add(x.word); });
+                    }
+                } catch (e) {}
+            }
+
+            const presetSyns = SYNONYM_DICTIONARY[cleanWord.toLowerCase()] || [];
+            const synMap = new Map(presetSyns.map(s => [s.word.toLowerCase(), s]));
+            for (const sw of Array.from(synSet).slice(0, 4)) {
+                if (!synMap.has(sw.toLowerCase())) {
+                    const zhNuance = await translateSynonymToZh(sw);
+                    synMap.set(sw.toLowerCase(), { word: sw, nuance: zhNuance });
+                }
+            }
+            result.synonyms = Array.from(synMap.values()).slice(0, 4);
+
+            try {
+                const mainTrRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(cleanWord)}&langpair=en|zh-TW`);
+                if (mainTrRes.ok) {
+                    const j = await mainTrRes.json();
+                    const t = j?.responseData?.translatedText;
+                    if (t && t.toLowerCase() !== cleanWord.toLowerCase() && !t.includes("MYMEMORY WARNING")) {
+                        result.senses.push(`${result.pos ? `[${result.pos}] ` : ""}${t}`);
+                    }
+                }
+                for (const itemDef of rawDefsByPos.slice(0, 2)) {
+                    const dTrRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(itemDef.def)}&langpair=en|zh-TW`);
+                    if (dTrRes.ok) {
+                        const dj = await dTrRes.json();
+                        const dt = dj?.responseData?.translatedText;
+                        if (dt && !dt.includes("MYMEMORY WARNING")) {
+                            result.senses.push(`[${itemDef.shortPos}] ${dt}`);
+                        }
+                    }
+                }
+                if (result.exampleEn) {
+                    const exRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(result.exampleEn)}&langpair=en|zh-TW`);
+                    if (exRes.ok) {
+                        const ej = await exRes.json();
+                        const et = ej?.responseData?.translatedText;
+                        if (et && !et.includes("MYMEMORY WARNING")) result.exampleZh = et;
+                    }
+                }
+            } catch (e) {}
+
+            if (result.senses.length === 0) result.senses.push(cleanWord);
+            return result;
+        }
+
+        async function generateRichEntry(word, preloadedDictData = null) {
+            const cleanWord = word.trim();
+            const apiKey = getApiKey();
+            const computedLookalikes = computeLookalikesForWord(cleanWord, []);
+
+            if (apiKey) {
+                try {
+                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+                    const prompt = `You are an English vocabulary coach for a Taiwanese learner.
+Analyze "${cleanWord}" and return STRICT JSON:
+{
+  "pos": "string (explicitly mark vt. 及物動詞, vi. 不及物動詞, n. 名詞, adj. 形容詞, adv. 副詞)",
+  "transitivity": "Traditional Chinese explanation of vt. vs vi. and object usage",
+  "enDefinition": "Clear English-English definition",
+  "senses": ["List Traditional Chinese translations across ALL parts of speech and different meanings, prefixed with [pos]"],
+  "phrasals": [{"phrase": "preposition collocation or idiom", "meaning": "Traditional Chinese meaning"}],
+  "synonyms": [{"word": "synonym interchangeable in a specific sense", "nuance": "該同義字的繁體中文翻譯（含簡短可代換語境）"}],
+  "lookalikes": [{"word": "word differing by 1-2 letters", "diff": "差 1 字 or 差 2 字", "meaning": "pos + Traditional Chinese meaning"}],
+  "exampleEn": "natural English example sentence",
+  "exampleZh": "Traditional Chinese translation"
+}`;
+                    const res = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }],
+                            generationConfig: { responseMimeType: "application/json" }
+                        })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                        if (txt) {
+                            const parsed = JSON.parse(txt);
+                            return normalizeItem({
+                                word: cleanWord,
+                                pos: parsed.pos,
+                                transitivity: parsed.transitivity,
+                                enDefinition: parsed.enDefinition,
+                                senses: parsed.senses,
+                                synonyms: parsed.synonyms,
+                                lookalikes: computeLookalikesForWord(cleanWord, parsed.lookalikes),
+                                phrasals: parsed.phrasals,
+                                exampleEn: parsed.exampleEn,
+                                exampleZh: parsed.exampleZh
+                            });
+                        }
+                    }
+                } catch (err) {}
+            }
+
+            const autoData = await fetchDictionaryTranslateAndSynonyms(cleanWord, preloadedDictData);
+            return normalizeItem({
+                word: cleanWord,
+                pos: autoData.pos || "vt. / vi. / n. / adj.",
+                transitivity: (autoData.pos || "").includes("v.") ? "請搭配英英定義與例句判斷後方是否直接接受詞（vt.）或接介系詞（vi.）" : "",
+                enDefinition: autoData.enDefinition,
+                senses: autoData.senses,
+                synonyms: autoData.synonyms,
+                lookalikes: computedLookalikes,
+                phrasals: autoData.phrasals,
+                exampleEn: autoData.exampleEn,
+                exampleZh: autoData.exampleZh
+            });
+        }
+
+        // ==========================================
+        // 5. 單字庫小測驗引擎
+        // ==========================================
+        let quizSession = {
+            questions: [],
+            currentIdx: 0,
+            correctCount: 0,
+            wrongItems: [],
+            answered: false
+        };
+
+        function openQuizModal() {
+            document.getElementById("quiz-pos-select").value = document.getElementById("pos-filter-select").value;
+            resetQuizToSetup();
+            document.getElementById("quiz-modal").classList.remove("hidden");
+        }
+
+        function closeQuizModal() {
+            document.getElementById("quiz-modal").classList.add("hidden");
+            updateDueBadge();
+            renderList();
+        }
+
+        function resetQuizToSetup() {
+            document.getElementById("quiz-setup-view").classList.remove("hidden");
+            document.getElementById("quiz-active-view").classList.add("hidden");
+            document.getElementById("quiz-result-view").classList.add("hidden");
+            document.getElementById("quiz-progress-pill").textContent = "設定題庫";
+            updateQuizSetupStats();
+        }
+
+        function getQuizCandidateItems() {
+            const posCat = document.getElementById("quiz-pos-select").value;
+            const poolMode = document.getElementById("quiz-pool-mode").value;
+            const sourceItems = items.filter(it => matchesPosCategory(it, posCat));
+
+            if (poolMode === "unmastered") return sourceItems.filter(it => !it.mastered);
+            if (poolMode === "unmastered_and_due") return sourceItems.filter(it => !it.mastered || isItemDueForReview(it));
+            return [...sourceItems].sort((a, b) => (a.quizStreak || 0) - (b.quizStreak || 0));
+        }
+
+        function updateQuizSetupStats() {
+            const candidates = getQuizCandidateItems();
+            const info = document.getElementById("quiz-pool-info");
+            const unmastered = candidates.filter(c => !c.mastered).length;
+            const due = candidates.filter(c => isItemDueForReview(c)).length;
+            info.innerHTML = `
+                <p class="font-bold text-amber-300">目前符合出題條件：共 ${candidates.length} 筆詞條</p>
+                <p>• 其中尚未通過測驗：<strong>${unmastered}</strong> 筆 ｜ 到期需再次複習：<strong>${due}</strong> 筆</p>
+                <p>• 規則：選擇題採盲測（不破梗中文與發音）；拼字題會提供<strong>字首與字尾字母提示</strong>（例如 d _ _ _ _ _ _ e）。</p>
+            `;
+        }
+
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function startQuizSession() {
+            const candidates = getQuizCandidateItems();
+            if (candidates.length === 0) {
+                showToast("此條件下目前沒有需要測驗的單字，可切換成「全庫輪巡」！");
+                return;
+            }
+
+            const countLimit = Number(document.getElementById("quiz-count").value || 20);
+            const qTypeMode = document.getElementById("quiz-question-type").value;
+            const selected = shuffleArray(candidates).slice(0, countLimit);
+
+            const questions = selected.map((item, idx) => {
+                const canSpell = !item.word.includes(" ") && item.word.length >= 3;
+                let mode = "mc";
+                if (qTypeMode === "spell" && canSpell) mode = "spell";
+                else if (qTypeMode === "mixed" && canSpell && idx % 2 === 1) mode = "spell";
+
+                const nearWords = computeLookalikesForWord(item.word, item.lookalikes)
+                    .map(l => l.word)
+                    .filter(w => !w.includes(" "));
+                const otherWords = shuffleArray(items.filter(o => o.id !== item.id && !nearWords.includes(o.word)))
+                    .map(o => o.word);
+                const distractors = shuffleArray([...nearWords, ...otherWords]).slice(0, 3);
+                const options = shuffleArray([item.word, ...distractors]);
+
+                return { item, mode, options };
+            });
+
+            quizSession = {
+                questions,
+                currentIdx: 0,
+                correctCount: 0,
+                wrongItems: [],
+                answered: false
+            };
+
+            document.getElementById("quiz-setup-view").classList.add("hidden");
+            document.getElementById("quiz-result-view").classList.add("hidden");
+            document.getElementById("quiz-active-view").classList.remove("hidden");
+            renderCurrentQuizQuestion();
+        }
+
+        function renderCurrentQuizQuestion() {
+            const qObj = quizSession.questions[quizSession.currentIdx];
+            const total = quizSession.questions.length;
+            quizSession.answered = false;
+
+            document.getElementById("quiz-progress-pill").textContent = `第 ${quizSession.currentIdx + 1} / ${total} 題`;
+            document.getElementById("q-feedback-box").classList.add("hidden");
+
+            const it = qObj.item;
+            document.getElementById("q-pos-tag").textContent = it.pos || "詞彙";
+
+            const clozeExample = it.exampleEn
+                ? it.exampleEn.replace(new RegExp(`\\b${it.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\w*\\b`, "gi"), "________")
+                : "";
+
+            const promptMain = document.getElementById("q-prompt-main");
+            const promptSub = document.getElementById("q-prompt-sub");
+
+            if (it.enDefinition) {
+                promptMain.textContent = `📖 英英解釋：${it.enDefinition}`;
+                promptSub.textContent = clozeExample ? `挖空例句：${clozeExample}` : "";
+            } else if (clozeExample) {
+                promptMain.textContent = `挖空例句：${clozeExample}`;
+                promptSub.textContent = "請依例句語境選出或拼出正確單字";
+            } else {
+                promptMain.textContent = "請依詞性作答";
+                promptSub.textContent = "";
+            }
+
+            const mcContainer = document.getElementById("q-mc-options");
+            const spellBox = document.getElementById("q-spell-box");
+
+            if (qObj.mode === "mc") {
+                document.getElementById("q-type-badge").textContent = "語境選擇題";
+                mcContainer.classList.remove("hidden");
+                spellBox.classList.add("hidden");
+                mcContainer.innerHTML = qObj.options.map((optWord, i) => `
+                    <button type="button" onclick="submitMcAnswer('${escapeAttr(optWord)}', this)" class="quiz-opt-btn text-left px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-700 border border-slate-700 text-sm sm:text-base font-bold text-white transition flex items-center gap-2.5">
+                        <span class="w-6 h-6 rounded-lg bg-slate-800 text-sky-400 text-xs flex items-center justify-center font-mono">${String.fromCharCode(65 + i)}</span>
+                        <span>${escapeHtml(optWord)}</span>
+                    </button>
+                `).join("");
+            } else {
+                document.getElementById("q-type-badge").textContent = "拼字檢定題（字首字尾提示）";
+                mcContainer.classList.add("hidden");
+                spellBox.classList.remove("hidden");
+                const inp = document.getElementById("q-spell-input");
+                inp.value = "";
+                inp.disabled = false;
+                document.getElementById("btn-spell-submit").disabled = false;
+
+                const w = it.word.trim();
+                const firstChar = w[0];
+                const lastChar = w[w.length - 1];
+                const blanks = w.length > 2 ? " _ ".repeat(w.length - 2) : "";
+                document.getElementById("q-spell-hint").textContent = `字首字尾提示：${firstChar}${blanks}${lastChar}（共 ${w.length} 個字母）`;
+                setTimeout(() => inp.focus(), 40);
+            }
+        }
+
+        function speakQuizPromptWord() {
+            const qObj = quizSession.questions[quizSession.currentIdx];
+            if (qObj?.item?.word) speakWord(qObj.item.word);
+        }
+
+        async function submitMcAnswer(chosenWord, btnEl) {
+            if (quizSession.answered) return;
+            const qObj = quizSession.questions[quizSession.currentIdx];
+            const isCorrect = chosenWord.toLowerCase() === qObj.item.word.toLowerCase();
+
+            document.querySelectorAll(".quiz-opt-btn").forEach(b => {
+                b.disabled = true;
+                if (b.textContent.trim().endsWith(qObj.item.word)) {
+                    b.className = "quiz-opt-btn text-left px-4 py-3 rounded-xl bg-emerald-500/25 border border-emerald-400 text-sm sm:text-base font-bold text-emerald-200 flex items-center gap-2.5";
+                }
+            });
+            if (!isCorrect && btnEl) {
+                btnEl.className = "quiz-opt-btn text-left px-4 py-3 rounded-xl bg-rose-500/25 border border-rose-400 text-sm sm:text-base font-bold text-rose-200 flex items-center gap-2.5";
+            }
+
+            await finalizeQuestionResult(isCorrect, chosenWord);
+        }
+
+        async function submitSpellAnswer() {
+            if (quizSession.answered) return;
+            const inp = document.getElementById("q-spell-input");
+            const typed = inp.value.trim();
+            if (!typed) return;
+
+            inp.disabled = true;
+            document.getElementById("btn-spell-submit").disabled = true;
+            const qObj = quizSession.questions[quizSession.currentIdx];
+            const isCorrect = typed.toLowerCase() === qObj.item.word.toLowerCase();
+            await finalizeQuestionResult(isCorrect, typed);
+        }
+
+        async function finalizeQuestionResult(isCorrect, userAnswer) {
+            quizSession.answered = true;
+            const qObj = quizSession.questions[quizSession.currentIdx];
+            const target = qObj.item;
+            const realItem = items.find(it => it.id === target.id);
+
+            const fbBox = document.getElementById("q-feedback-box");
+            const fbTitle = document.getElementById("q-feedback-title");
+            const fbDetail = document.getElementById("q-feedback-detail");
+            fbBox.classList.remove("hidden");
+
+            if (isCorrect) {
+                quizSession.correctCount++;
+                if (realItem) {
+                    realItem.quizStreak = (realItem.quizStreak || 0) + 1;
+                    realItem.mastered = true;
+                    const days = realItem.quizStreak === 1 ? 7 : (realItem.quizStreak === 2 ? 21 : 60);
+                    realItem.nextReviewAt = Date.now() + days * 24 * 60 * 60 * 1000;
+                    await upsertItemsCloud([realItem]);
+                }
+                fbBox.className = "rounded-2xl p-4 border bg-emerald-950/50 border-emerald-500/40 space-y-1.5";
+                fbTitle.className = "text-sm font-extrabold text-emerald-300";
+                fbTitle.textContent = `✅ 答對了！「${target.word}」已歸入「通過熟記」`;
+            } else {
+                quizSession.wrongItems.push({ word: target.word, yourAns: userAnswer, senses: (target.senses || []).join("；") });
+                if (realItem) {
+                    realItem.quizStreak = 0;
+                    realItem.mastered = false;
+                    realItem.nextReviewAt = 0;
+                    await upsertItemsCloud([realItem]);
+                }
+                fbBox.className = "rounded-2xl p-4 border bg-rose-950/50 border-rose-500/40 space-y-1.5";
+                fbTitle.className = "text-sm font-extrabold text-rose-300";
+                fbTitle.textContent = `❌ 答錯了（你輸入：${userAnswer}）→ 正確單字：${target.word}`;
+            }
+
+            fbDetail.textContent = `${target.pos} ｜ 中文：${(target.senses || []).join("；")}${target.exampleEn ? " ｜ 例句：" + target.exampleEn : ""}`;
+        }
+
+        function nextQuizQuestion() {
+            quizSession.currentIdx++;
+            if (quizSession.currentIdx >= quizSession.questions.length) {
+                showQuizResult();
+            } else {
+                renderCurrentQuizQuestion();
+            }
+        }
+
+        function showQuizResult() {
+            document.getElementById("quiz-active-view").classList.add("hidden");
+            document.getElementById("quiz-result-view").classList.remove("hidden");
+            document.getElementById("quiz-progress-pill").textContent = "測驗結算";
+
+            const total = quizSession.questions.length;
+            const acc = Math.round((quizSession.correctCount / total) * 100);
+            document.getElementById("quiz-score-summary").textContent =
+                `共測驗 ${total} 題，答對 ${quizSession.correctCount} 題（正確率 ${acc}%），答對單字已同步歸入熟記！`;
+
+            const wrongBox = document.getElementById("quiz-wrong-review");
+            if (quizSession.wrongItems.length === 0) {
+                wrongBox.innerHTML = `<p class="text-xs text-emerald-300 font-semibold text-center">本輪全數通過，沒有答錯任何單字 🎉</p>`;
+            } else {
+                wrongBox.innerHTML = `<div class="text-xs font-bold text-rose-300 mb-1">本輪錯題回顧（已留在待測驗清單）：</div>` +
+                    quizSession.wrongItems.map(w =>
+                        `<div class="text-xs text-slate-200 border-b border-slate-800 pb-1.5">
+                            <strong class="text-white">${escapeHtml(w.word)}</strong>（你填：${escapeHtml(w.yourAns)}）— ${escapeHtml(w.senses)}
+                        </div>`
+                    ).join("");
+            }
+        }
+
+        // ==========================================
+        // 6. 極簡新增（單一輸入框 + 拼字檢查提醒）與批次操作
+        // ==========================================
+        function openQuickAddModal() {
+            document.getElementById("qa-word").value = "";
+            clearSpellAlert();
+            document.getElementById("quick-add-modal").classList.remove("hidden");
+            setTimeout(() => document.getElementById("qa-word").focus(), 40);
+        }
+        function closeQuickAddModal() {
+            document.getElementById("quick-add-modal").classList.add("hidden");
+        }
+
+        function applySuggestedWord(suggestedWord) {
+            document.getElementById("qa-word").value = suggestedWord;
+            clearSpellAlert();
+            document.getElementById("qa-word").focus();
+        }
+
+        async function forceAddUnverifiedWord() {
+            const word = document.getElementById("qa-word").value.trim();
+            if (!word) return;
+            clearSpellAlert();
+            await executeAddWord(word, null);
+        }
+
+        async function handleQuickAddSubmit(e) {
+            e.preventDefault();
+            const word = document.getElementById("qa-word").value.trim();
+            if (!word) return;
+
+            const existing = items.find(it => it.word.toLowerCase() === word.toLowerCase());
+            if (existing) {
+                closeQuickAddModal();
+                expandedIds.add(existing.id);
+                document.getElementById("pos-filter-select").value = "all";
+                setFilter("all");
+                showToast(`「${word}」已經在你的詞庫中囉！`);
+                return;
+            }
+
+            const btn = document.getElementById("btn-qa-submit");
+            btn.disabled = true;
+            btn.textContent = "檢查拼字與查詢中...";
+
+            const check = await verifySpellingAndSuggest(word);
+            if (!check.valid) {
+                btn.disabled = false;
+                btn.textContent = "自動查詢並加入";
+                const alertBox = document.getElementById("spell-alert-box");
+                const alertMsg = document.getElementById("spell-alert-msg");
+                const sugBox = document.getElementById("spell-suggestions");
+                const camLink = document.getElementById("spell-cambridge-link");
+
+                alertMsg.textContent = `⚠️ 字典查無「${word}」，可能是拼字有誤！請點選下方建議拼字或先查詢確認：`;
+                sugBox.innerHTML = check.suggestions.length
+                    ? check.suggestions.map(s => `<button type="button" onclick="applySuggestedWord('${escapeAttr(s)}')" class="px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 text-xs font-bold transition">是不是：${escapeHtml(s)}？</button>`).join("")
+                    : `<span class="text-xs text-slate-400">無相近拼字建議，請檢查字母是否漏打或打反</span>`;
+                camLink.href = `https://dictionary.cambridge.org/dictionary/english-chinese-traditional/${encodeURIComponent(word.toLowerCase())}`;
+                alertBox.classList.remove("hidden");
+                return;
+            }
+
+            await executeAddWord(word, check.dictData || null);
+            btn.disabled = false;
+            btn.textContent = "自動查詢並加入";
+        }
+
+        async function executeAddWord(word, preloadedDictData) {
+            const btn = document.getElementById("btn-qa-submit");
+            btn.disabled = true;
+            btn.textContent = "自動生成詞條中...";
+
+            const entry = await generateRichEntry(word, preloadedDictData);
+            items.unshift(entry);
+            expandedIds.add(entry.id);
+            document.getElementById("pos-filter-select").value = "all";
+            updateDueBadge();
+            renderList();
+            await upsertItemsCloud([entry]);
+
+            btn.disabled = false;
+            btn.textContent = "自動查詢並加入";
+            closeQuickAddModal();
+            showToast(`✨ 已加入「${word}」並同步雲端！`);
+        }
+
+        function openBatchModal() {
+            document.getElementById("batch-raw-input").value = "";
+            document.getElementById("batch-spell-report").classList.add("hidden");
+            document.getElementById("batch-modal").classList.remove("hidden");
+        }
+        function closeBatchModal() {
+            document.getElementById("batch-modal").classList.add("hidden");
+        }
+
+        function copyGeminiBatchPrompt() {
+            const raw = document.getElementById("batch-raw-input").value.trim() || "delicate\ndedicate\nconvert";
+            const prompt = `請將以下英文單字轉為 JSON 陣列，每個元素包含：
+- word: 英文單字
+- pos: 詞性（明確標註 vt. / vi. / n. / adj. / adv. / phr.）
+- transitivity: 及物/不及物與受格用法說明
+- enDefinition: 英文核心定義
+- senses: 字串陣列（列出各詞性與不同詞義的繁體中文翻譯，前綴詞性如 "[vt.] ..."）
+- phrasals: 物件陣列 [{"phrase": "介系詞或慣用搭配", "meaning": "中文意思"}]（無則填 []）
+- synonyms: 物件陣列 [{"word": "某語意相同時可代換的單字", "nuance": "該同義字的繁體中文翻譯（含簡短可代換語境）"}]
+- lookalikes: 物件陣列 [{"word": "差1~2個字母的形近字", "diff": "差 1 字 或 差 2 字", "meaning": "詞性+中文意思"}]
+- exampleEn: 英文例句
+- exampleZh: 中文例句
+- mastered: false
+
+單字清單：
+${raw}`;
+            navigator.clipboard?.writeText(prompt);
+            showToast("已複製 AI 批量生成提示詞，貼給 Gemini 即可產出 JSON！");
+        }
+
+        async function handleBatchImport() {
+            const raw = document.getElementById("batch-raw-input").value.trim();
+            if (!raw) return;
+
+            const btn = document.getElementById("btn-batch-import");
+            btn.disabled = true;
+            btn.textContent = "匯入並同步雲端中...";
+
+            const addedEntries = [];
+
+            if (raw.startsWith("[")) {
+                try {
+                    const arr = JSON.parse(raw);
+                    if (Array.isArray(arr)) {
+                        arr.forEach((obj, i) => {
+                            if (!obj.word) return;
+                            const item = normalizeItem({
+                                id: "w-" + Date.now() + "-" + i,
+                                word: String(obj.word).trim(),
+                                pos: obj.pos || "vt. / vi.",
+                                transitivity: obj.transitivity || "",
+                                enDefinition: obj.enDefinition || "",
+                                senses: Array.isArray(obj.senses) ? obj.senses : [String(obj.meaning || "")],
+                                synonyms: Array.isArray(obj.synonyms) ? obj.synonyms : [],
+                                lookalikes: computeLookalikesForWord(obj.word, obj.lookalikes),
+                                phrasals: obj.phrasals,
+                                exampleEn: obj.exampleEn || "",
+                                exampleZh: obj.exampleZh || "",
+                                mastered: Boolean(obj.mastered)
+                            });
+                            items.unshift(item);
+                            addedEntries.push(item);
+                        });
+                        updateDueBadge();
+                        renderList();
+                        await upsertItemsCloud(addedEntries);
+                        btn.disabled = false;
+                        btn.textContent = "批次加入並同步";
+                        closeBatchModal();
+                        showToast(`已成功匯入 ${addedEntries.length} 筆 JSON 詞條並同步雲端！`);
+                        return;
+                    }
+                } catch (e) {}
+            }
+
+            const lines = [...new Set(raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean))];
+            const bad = [];
+            let skipped = 0;
+            let done = 0;
+            for (const line of lines) {
+                done++;
+                btn.textContent = `檢查並加入中 ${done}/${lines.length}...`;
+                if (items.some(it => it.word.toLowerCase() === line.toLowerCase())) { skipped++; continue; }
+                const check = await verifySpellingAndSuggest(line);
+                if (!check.valid) { bad.push({ word: line, suggestions: check.suggestions }); continue; }
+                const entry = await generateRichEntry(line, check.dictData || null);
+                items.unshift(entry);
+                addedEntries.push(entry);
+            }
+
+            updateDueBadge();
+            renderList();
+            await upsertItemsCloud(addedEntries);
+            btn.disabled = false;
+            btn.textContent = "批次加入並同步";
+
+            if (bad.length > 0) {
+                document.getElementById("batch-raw-input").value = bad.map(b => b.word).join("\n");
+                renderBatchSpellReport(bad);
+                showToast(`已加入 ${addedEntries.length} 個；${bad.length} 個疑似拼錯，請修正`);
+                return;
+            }
+            closeBatchModal();
+            showToast(`已加入 ${addedEntries.length} 個單字並同步雲端${skipped ? `（${skipped} 個已存在略過）` : ""}`);
+        }
+
+        function renderBatchSpellReport(bad) {
+            const box = document.getElementById("batch-spell-report");
+            box.innerHTML = `<p class="text-xs font-bold text-rose-300">⚠️ 以下 ${bad.length} 個字字典查無，可能拼錯（已留在下方輸入框）：</p>` +
+                bad.map(b => `
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-xs font-mono font-bold text-white mr-1">${escapeHtml(b.word)}</span>
+                        ${b.suggestions.length
+                            ? b.suggestions.map(sg => `<button type="button" onclick="batchReplaceWord('${escapeAttr(b.word)}','${escapeAttr(sg)}')" class="px-2 py-0.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 text-xs font-bold">是不是：${escapeHtml(sg)}？</button>`).join("")
+                            : `<span class="text-[11px] text-slate-400">無建議</span>`}
+                        <a href="https://dictionary.cambridge.org/dictionary/english-chinese-traditional/${encodeURIComponent(b.word.toLowerCase())}" target="_blank" rel="noopener" class="text-[11px] text-sky-400 hover:underline">↗ 劍橋</a>
+                        <button type="button" onclick="batchForceAdd('${escapeAttr(b.word)}')" class="text-[11px] text-slate-400 hover:text-slate-200 underline">確認無誤，仍要加入</button>
+                    </div>`).join("");
+            box.classList.remove("hidden");
+        }
+
+        function batchRemoveLine(word) {
+            const ta = document.getElementById("batch-raw-input");
+            ta.value = ta.value.split(/\r?\n/).filter(l => l.trim() !== word).join("\n");
+        }
+
+        function batchReplaceWord(oldWord, newWord) {
+            const ta = document.getElementById("batch-raw-input");
+            ta.value = ta.value.split(/\r?\n/).map(l => l.trim() === oldWord ? newWord : l).join("\n");
+            document.getElementById("batch-spell-report").classList.add("hidden");
+            showToast(`已改為「${newWord}」，請再按一次「批次加入並同步」`);
+        }
+
+        async function batchForceAdd(word) {
+            const entry = await generateRichEntry(word, null);
+            items.unshift(entry);
+            updateDueBadge();
+            renderList();
+            await upsertItemsCloud([entry]);
+            batchRemoveLine(word);
+            document.getElementById("batch-spell-report").classList.add("hidden");
+            showToast(`已強制加入「${word}」；其餘請修正後再按批次加入`);
+        }
+
+        function exportJsonBackup() {
+            const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `WordMatrix_單字備份_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("已匯出 JSON 備份檔");
+        }
+
+        async function clearAllWords() {
+            if (!confirm("確定要清空「本機＋雲端」全部單字嗎？此動作無法復原。")) return;
+            const btn = document.getElementById("btn-clear-all");
+            if (btn) { btn.disabled = true; btn.textContent = "清空中..."; }
+            items = [];
+            expandedIds.clear();
+            saveLocalCache();
+            updateDueBadge();
+            renderList();
+            let cloudOk = true;
+            if (!sbClient) initSupabaseClient();
+            if (sbClient && navigator.onLine) {
+                try {
+                    setCloudStatus("syncing", "清空雲端中...");
+                    const { error } = await sbClient.from("vocab_items").delete().eq("deck_id", MAIN_DECK_ID);
+                    if (error) throw error;
+                    setCloudStatus("synced", "雲端已同步");
+                } catch (e) {
+                    cloudOk = false;
+                    setCloudStatus("error", "雲端清空失敗");
+                }
+            }
+            if (btn) { btn.disabled = false; btn.textContent = "清空全部單字"; }
+            closeBatchModal();
+            showToast(cloudOk ? "已清空全部單字（本機＋雲端）" : "本機已清空，但雲端刪除失敗（請檢查 Supabase 資料表的刪除權限）");
+        }
+
+        function openCloudModal() {
+            const cfg = getSupabaseConfig();
+            document.getElementById("sb-url-input").value = cfg.url;
+            document.getElementById("sb-key-input").value = cfg.key;
+            document.getElementById("cloud-modal").classList.remove("hidden");
+        }
+        function closeCloudModal() {
+            document.getElementById("cloud-modal").classList.add("hidden");
+        }
+        async function resetDefaultCloudConfig() {
+            localStorage.removeItem(SB_URL_STORAGE);
+            localStorage.removeItem(SB_KEY_STORAGE);
+            document.getElementById("sb-url-input").value = DEFAULT_SUPABASE_URL;
+            document.getElementById("sb-key-input").value = DEFAULT_SUPABASE_KEY;
+            initSupabaseClient();
+            closeCloudModal();
+            await syncWithCloud(true);
+        }
+        async function saveCloudConfigAndSync() {
+            const url = document.getElementById("sb-url-input").value.trim();
+            const key = document.getElementById("sb-key-input").value.trim();
+            if (!url.startsWith("https://") || key.length < 20) {
+                showToast("URL 或 Key 格式不正確，請點「還原預設連線」");
+                return;
+            }
+            localStorage.setItem(SB_URL_STORAGE, url);
+            localStorage.setItem(SB_KEY_STORAGE, key);
+            initSupabaseClient();
+            closeCloudModal();
+            await syncWithCloud(true);
+        }
+        async function forcePushAllToCloud() {
+            if (!sbClient) initSupabaseClient();
+            if (!sbClient) {
+                showToast("請先確認 Supabase 連線設定");
+                return;
+            }
+            setCloudStatus("syncing", "正在上傳全部資料...");
+            try {
+                await pushAllToCloud();
+                setCloudStatus("synced", "雲端已同步");
+                closeCloudModal();
+                showToast("已將本機全部單字庫上傳至雲端！");
+            } catch (e) {
+                setCloudStatus("error", "上傳失敗");
+                showToast("上傳失敗：" + (e?.message || "請確認資料表權限"));
+            }
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById("toast");
+            el.textContent = msg;
+            el.classList.remove("opacity-0");
+            el.classList.add("opacity-100");
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.remove("opacity-100");
+                el.classList.add("opacity-0");
+            }, 2800);
+        }
+
+        function escapeHtml(s) {
+            return String(s || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function escapeAttr(s) {
+            return String(s || "").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+        }
+
+        loadLocalCache();
+        updateDueBadge();
+        renderList();
+        initSupabaseClient();
+        syncWithCloud(false);
+
+        window.addEventListener("online", () => syncWithCloud(false));
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") {
+                syncWithCloud(false);
+            }
+        });
+    </script>
+</body>
+</html>
