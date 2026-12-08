@@ -329,11 +329,36 @@
                 <button onclick="closeBatchModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-700">✕</button>
             </div>
             <div class="p-6 overflow-y-auto space-y-4 flex-1">
+                <!-- 一鍵批次補齊現有詞庫（支援 Gemini 一次打包多字，只更新缺漏字不重複花 Token） -->
+                <div class="bg-gradient-to-r from-indigo-950/80 to-purple-950/70 border border-indigo-400/40 rounded-2xl p-4 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs sm:text-sm font-extrabold text-indigo-200">✨ 救回現有詞庫：一鍵補齊缺漏中文、例句翻譯與同義詞</p>
+                            <p id="enrich-missing-summary" class="text-[11px] text-slate-300 mt-0.5">計算待補齊單字數中...</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" id="btn-enrich-missing" onclick="enrichIncompleteWords(false)" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow transition">
+                                ⚡ 一鍵補齊缺漏詞條（省 Token 模式）
+                            </button>
+                            <button type="button" id="btn-enrich-all" onclick="enrichIncompleteWords(true)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition" title="全部重新用 AI 精修一遍">
+                                🔄 全庫重整精修
+                            </button>
+                        </div>
+                    </div>
+                    <div id="enrich-progress-wrap" class="hidden space-y-1">
+                        <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
+                            <div id="enrich-progress-bar" class="h-full bg-amber-400 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                        <p id="enrich-progress-text" class="text-[11px] text-amber-200 font-mono"></p>
+                    </div>
+                    <p class="text-[11px] text-slate-400">💡 省 Token 機制：每批打包 12 個字一起請 Gemini 處理，更新完成後會標記為「已精修」並存回雲端，之後展開或瀏覽<strong>完全不會再消耗任何 Token</strong>。</p>
+                </div>
+
                 <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                     <div class="text-xs text-slate-300 space-y-1">
-                        <p class="font-bold text-sky-400">兩種批次方式：</p>
-                        <p>1. 每行貼一個英文單字，加入前會先檢查拼字；拼錯的會留在輸入框並提供建議，不會被加入。</p>
-                        <p>2. 若希望透過 Gemini 一次產生更豐富的同義辨析 JSON，可點右側「複製 AI 批量生成提示詞」。</p>
+                        <p class="font-bold text-sky-400">新增單字方式：</p>
+                        <p>1. 每行貼一個英文單字（若有設定 API Key 會直接用 Gemini 一次生成完整中文、例句翻譯與同義字）。</p>
+                        <p>2. 也可點右側「複製 AI 批量生成提示詞」貼給網頁版 Gemini 產出 JSON。</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <button type="button" onclick="copyGeminiBatchPrompt()" class="px-3 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition">
@@ -436,6 +461,123 @@
         // ==========================================
         // 1. 編輯距離（Levenshtein Distance）：自動抓出差 1～2 個字母的單字
         // ==========================================
+
+        // ==========================================
+        // 音節拆解（de·pre·ssion）、免費字根字源與 Wikipedia 具象圖片（零 Token 消耗）
+        // ==========================================
+        function formatSyllableDots(text) {
+            return String(text || "").replace(/\./g, "·").replace(/·{2,}/g, "·").replace(/^·|·$/g, "");
+        }
+
+        function splitEnglishSyllables(word) {
+            const clean = String(word || "").trim();
+            if (!clean) return "";
+            if (clean.includes(" ")) {
+                return clean.split(/\s+/).map(w => splitEnglishSyllables(w)).join(" ");
+            }
+            const lower = clean.toLowerCase();
+            if (lower.length <= 4) return clean;
+
+            let s = lower
+                .replace(/^(anti|inter|super|trans|under|over|counter|multi|semi|sub|pre|pro|per|con|com|dis|mis|non|un|re|de|ex|in|im|en|em|ob|op|ad|ac|af|ag|al|ap|ar|as|at)(?=[a-z]{3,})/i, "$1.")
+                .replace(/([a-z]{3,})(tion|sion|cious|tious|cial|tial|able|ible|ment|ness|less|ful|ous|ive|ity|ize|ise|ing|ed|ly|er|or|ist|ism|al|ic|ary|ory)$/i, "$1.$2");
+
+            const parts = s.split(".");
+            const finalParts = [];
+            for (const part of parts) {
+                if (part.length <= 4) {
+                    finalParts.push(part);
+                    continue;
+                }
+                const sub = part
+                    .replace(/([aeiouy])([bcdfghjklmnpqrstvwxz]{2})([aeiouy])/g, "$1$2[SEP]$3")
+                    .replace(/([aeiouy])([bcdfghjklmnpqrstvwxz])([aeiouy][a-z]{2,})/g, "$1[SEP]$2$3")
+                    .split("[SEP]")
+                    .filter(Boolean);
+                finalParts.push(...sub);
+            }
+
+            let joined = finalParts.join("·").replace(/·{2,}/g, "·").replace(/^·|·$/g, "");
+            if (clean[0] === clean[0].toUpperCase()) {
+                joined = joined.charAt(0).toUpperCase() + joined.slice(1);
+            }
+            return joined || clean;
+        }
+
+        const COMMON_AFFIX_HINTS = [
+            { pat: /^de/, desc: "字首 de-（向下、離開、完全）" },
+            { pat: /^re/, desc: "字首 re-（再次、向後、相反）" },
+            { pat: /^pre/, desc: "字首 pre-（在……之前）" },
+            { pat: /^pro/, desc: "字首 pro-（向前、支持）" },
+            { pat: /^con|^com|^col|^cor/, desc: "字首 con-/com-（共同、一起、加強）" },
+            { pat: /^dis/, desc: "字首 dis-（分開、否定、除去）" },
+            { pat: /^ex|^ef/, desc: "字首 ex-（向外、超出）" },
+            { pat: /^in|^im/, desc: "字首 in-/im-（向內；或表否定）" },
+            { pat: /^sub|^sup|^sus/, desc: "字首 sub-（在……之下、次要）" },
+            { pat: /^trans/, desc: "字首 trans-（橫越、轉換）" },
+            { pat: /^inter/, desc: "字首 inter-（在……之間、相互）" },
+            { pat: /^over/, desc: "字首 over-（過度、在……之上）" },
+            { pat: /^out/, desc: "字首 out-（勝過、超出、向外）" },
+            { pat: /press/, desc: "字根 press（壓、按）" },
+            { pat: /spect|spic/, desc: "字根 spect（看、觀察）" },
+            { pat: /dict/, desc: "字根 dict（說、言）" },
+            { pat: /duc|duct/, desc: "字根 duct（引導、帶來）" },
+            { pat: /fer/, desc: "字根 fer（攜帶、帶來）" },
+            { pat: /mit|miss/, desc: "字根 mit/miss（送、放出）" },
+            { pat: /port/, desc: "字根 port（搬運、港口）" },
+            { pat: /scrib|script/, desc: "字根 scrib/script（寫）" },
+            { pat: /struct/, desc: "字根 struct（建造）" },
+            { pat: /tract/, desc: "字根 tract（拉、抽）" },
+            { pat: /vert|vers/, desc: "字根 vert/vers（轉向）" },
+            { pat: /vis|vid/, desc: "字根 vis/vid（看）" },
+            { pat: /voc|vok/, desc: "字根 voc/vok（聲音、喊叫）" },
+            { pat: /rupt/, desc: "字根 rupt（破、斷裂）" },
+            { pat: /pel|puls/, desc: "字根 pel/puls（推、驅使）" },
+            { pat: /pend|pens/, desc: "字根 pend/pens（懸掛、稱重、花費）" },
+            { pat: /tain|ten|tin/, desc: "字根 tain/ten（握、持、保持）" },
+            { pat: /cap|cept|ceiv/, desc: "字根 cap/cept（拿、抓、領會）" },
+            { pat: /fac|fect|fic/, desc: "字根 fac/fect（做、製造）" },
+            { pat: /pos|pon/, desc: "字根 pos/pon（放置）" },
+            { pat: /sta|sist|stit/, desc: "字根 sta/sist（站立、停留）" },
+            { pat: /sens|sent/, desc: "字根 sens/sent（感覺、思考）" },
+            { pat: /equ/, desc: "字根 equ（相等、公平）" },
+            { pat: /sol/, desc: "字根 sol（單獨；或太陽）" },
+            { pat: /therm|meteor/, desc: "字根 meteor（高空、大氣現象）" },
+            { pat: /pharm/, desc: "字根 pharm（藥物、製藥）" }
+        ];
+
+        function inferFreeEtymology(word) {
+            const clean = String(word || "").trim().toLowerCase();
+            if (!clean || clean.includes(" ")) return "";
+            const hits = [];
+            for (const rule of COMMON_AFFIX_HINTS) {
+                if (rule.pat.test(clean)) {
+                    hits.push(rule.desc);
+                }
+            }
+            return hits.slice(0, 3).join(" ＋ ");
+        }
+
+        async function fetchWikiImageForWord(word) {
+            const clean = String(word || "").trim();
+            if (!clean) return "";
+            const queryTerm = clean.split(/\s+/).slice(0, 2).join(" ");
+            try {
+                const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(queryTerm)}&gsrlimit=1&prop=pageimages&pithumbsize=360&format=json&origin=*`;
+                const res = await fetch(url);
+                if (res.ok) {
+                    const data = await res.json();
+                    const pages = data?.query?.pages;
+                    if (pages) {
+                        const firstKey = Object.keys(pages)[0];
+                        const thumb = pages[firstKey]?.thumbnail?.source;
+                        if (thumb) return thumb;
+                    }
+                }
+            } catch (e) {}
+            return "";
+        }
+
         function editDistance(a, b) {
             const s = String(a || "").toLowerCase();
             const t = String(b || "").toLowerCase();
@@ -488,7 +630,7 @@
             }
             for (const item of items) {
                 const w = String(item.word || "").trim();
-                if (!w || w.includes(" ") || w.toLowerCase() === clean) continue;
+                if (!w || w.includes(" ") || /^[A-Z]/.test(w) || w.toLowerCase() === clean) continue;
                 const dist = editDistance(clean, w);
                 if (dist >= 1 && dist <= 2 && !map.has(w.toLowerCase())) {
                     map.set(w.toLowerCase(), {
@@ -562,9 +704,13 @@
         }
 
         function normalizeItem(it) {
+            const w = it.word || "";
             return {
                 id: it.id || ("w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6)),
-                word: it.word || "",
+                word: w,
+                syllables: formatSyllableDots(it.syllables || splitEnglishSyllables(w)),
+                etymology: it.etymology || "",
+                imageUrl: it.imageUrl || "",
                 pos: it.pos || "",
                 transitivity: it.transitivity || "",
                 enDefinition: it.enDefinition || "",
@@ -610,9 +756,12 @@
                 senses: it.senses || [],
                 phrasals: getValidPhrasals(it.phrasals),
                 morphology: {
-                    root: "",
+                    root: it.etymology || "",
                     family: [],
                     _meta: {
+                        syllables: formatSyllableDots(it.syllables || splitEnglishSyllables(it.word)),
+                        etymology: it.etymology || "",
+                        imageUrl: it.imageUrl || "",
                         transitivity: it.transitivity || "",
                         enDefinition: it.enDefinition || "",
                         synonyms: it.synonyms || [],
@@ -666,6 +815,9 @@
                         const norm = normalizeItem({
                             id: ci.id,
                             word: ci.word,
+                            syllables: formatSyllableDots(meta.syllables || localPrev.syllables || splitEnglishSyllables(ci.word)),
+                            etymology: meta.etymology || ci.morphology?.root || localPrev.etymology || "",
+                            imageUrl: meta.imageUrl || localPrev.imageUrl || "",
                             pos: ci.pos || localPrev.pos || "",
                             transitivity: ci.transitivity || meta.transitivity || localPrev.transitivity || "",
                             enDefinition: ci.en_definition || meta.enDefinition || localPrev.enDefinition || "",
@@ -808,9 +960,6 @@
         function toggleExpandAll() {
             expandAllEnabled = !expandAllEnabled;
             expandedIds.clear();
-            if (expandAllEnabled) {
-                items.forEach(it => hydrateMissingSynonymTranslations(it));
-            }
             const btn = document.getElementById("btn-expand-all");
             if (expandAllEnabled) {
                 btn.className = "px-3.5 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs sm:text-sm font-bold transition flex items-center gap-1.5";
@@ -865,8 +1014,6 @@
             if (pageMaskEnabled && !flippedIds.has(id)) {
                 flippedIds.add(id);
             }
-            const targetItem = items.find(it => it.id === id);
-            if (targetItem) hydrateMissingSynonymTranslations(targetItem);
             if (expandAllEnabled) {
                 if (expandedIds.has("collapsed-" + id)) {
                     expandedIds.delete("collapsed-" + id);
@@ -1006,7 +1153,7 @@
                     return `<div class="flex items-center justify-between gap-2 text-xs bg-indigo-950/40 border border-indigo-500/30 px-2.5 py-1.5 rounded-lg">
                         <div class="min-w-0">
                             <strong class="text-indigo-200 font-bold">${escapeHtml(s.word)}</strong>
-                            <span class="text-slate-300 ml-1.5">${escapeHtml(displayZh || "查詢中文翻譯中...")}</span>
+                            <span class="text-slate-300 ml-1.5">${escapeHtml(displayZh || "")}</span>
                         </div>
                         <button type="button" onclick="quickExtendWord('${escapeAttr(s.word)}', event)" class="shrink-0 px-2 py-0.5 rounded text-[11px] font-bold transition ${inLib ? "bg-slate-700 text-sky-300 hover:bg-slate-600" : "bg-indigo-500/30 hover:bg-indigo-500 text-indigo-100 hover:text-white"}">
                             ${inLib ? "查看詞卡 ↗" : "＋ 加入詞庫"}
@@ -1059,6 +1206,7 @@
                         <div class="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
                             <span class="text-xs font-mono text-slate-500 w-6 shrink-0">${idx + 1}.</span>
                             <span class="text-lg sm:text-xl font-extrabold text-white tracking-tight">${escapeHtml(item.word)}</span>
+                            <span class="text-xs sm:text-sm font-semibold tracking-wide text-amber-300/95 bg-amber-500/10 border border-amber-400/25 px-2.5 py-0.5 rounded-md" title="音節拆解發音提示">${escapeHtml(formatSyllableDots(item.syllables || splitEnglishSyllables(item.word)))}</span>
                             <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">${escapeHtml(item.pos || "詞彙")}</span>
                             <span class="${maskClass} text-sm sm:text-base font-semibold text-sky-200 truncate max-w-md">${escapeHtml(primarySense)}</span>
                             ${extraSenseCount > 0 ? `<span class="${maskClass} text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">+${extraSenseCount} 義</span>` : ""}
@@ -1077,37 +1225,66 @@
                         <div class="lg:col-span-6 space-y-2.5">
                             ${sensesListHtml ? `
                             <div class="bg-slate-900/60 border border-slate-700/70 rounded-xl p-3">
-                                <div class="text-[11px] font-bold uppercase tracking-wider text-sky-400 mb-1">1. 中文翻譯（各詞性與不同詞義）</div>
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">1. 中文翻譯（各詞性與不同詞義）</span>
+                                    <button type="button" onclick="editItemSenses('${item.id}', event)" class="text-[11px] text-slate-400 hover:text-sky-300 underline">✎ 編輯中文</button>
+                                </div>
                                 <ul class="space-y-1">${sensesListHtml}</ul>
                             </div>` : ""}
 
                             ${item.enDefinition ? `
-                            <div class="bg-cyan-950/40 border border-cyan-500/30 rounded-xl p-3 space-y-1">
+                            <div class="bg-cyan-950/40 border border-cyan-500/30 rounded-xl p-3 space-y-1.5">
                                 <div class="flex items-center justify-between">
                                     <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">2. 英英解釋（English Definition）</span>
                                     <button type="button" onclick="speakWord('${escapeAttr(item.enDefinition)}', event)" class="text-[11px] text-cyan-300 hover:underline">朗讀英英</button>
                                 </div>
-                                <p class="text-xs sm:text-sm text-cyan-50 leading-relaxed">${escapeHtml(item.enDefinition)}</p>
+                                <ul class="space-y-1 text-xs sm:text-sm text-cyan-50 leading-relaxed list-disc pl-4">
+                                    ${item.enDefinition.split(" | ").slice(0, 3).map(d => `<li>${escapeHtml(d)}</li>`).join("")}
+                                </ul>
                             </div>` : ""}
 
-                            ${(hasPhrasals || item.transitivity) ? `
+                            ${(hasPhrasals || (item.transitivity && !item.transitivity.includes("請搭配英英定義與例句判斷"))) ? `
                             <div class="bg-amber-950/20 border border-amber-500/25 rounded-xl p-3 space-y-2">
                                 <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">3. 介系詞、慣用詞搭配與及物性</div>
-                                ${item.transitivity ? `<p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(item.transitivity)}</p>` : ""}
+                                ${(item.transitivity && !item.transitivity.includes("請搭配英英定義與例句判斷")) ? `<p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(item.transitivity)}</p>` : ""}
                                 ${hasPhrasals ? `<div class="flex flex-wrap gap-1.5">${phrasalChips}</div>` : ""}
                             </div>` : ""}
 
+                            ${(item.etymology || inferFreeEtymology(item.word)) ? `
+                            <div class="bg-purple-950/35 border border-purple-500/30 rounded-xl p-3 space-y-1">
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-purple-300">🧬 字根字源追本溯源（Etymology & Roots）</div>
+                                <p class="text-xs sm:text-sm text-purple-100 leading-relaxed">${escapeHtml(item.etymology || inferFreeEtymology(item.word))}</p>
+                            </div>` : ""}
+
                             ${(item.exampleEn || item.exampleZh) ? `
-                            <div class="bg-slate-900/75 rounded-xl p-3 border border-slate-700/60 space-y-1">
+                            <div class="bg-slate-900/75 rounded-xl p-3 border border-slate-700/60 space-y-1.5">
                                 <div class="flex items-start justify-between gap-2">
                                     <p class="text-xs sm:text-sm text-slate-100 leading-relaxed">${escapeHtml(item.exampleEn || "")}</p>
                                     <button type="button" onclick="speakWord('${escapeAttr(item.exampleEn || "")}', event)" class="text-xs text-sky-400 hover:underline shrink-0">朗讀例句</button>
                                 </div>
-                                ${item.exampleZh ? `<p class="text-xs text-slate-400">${escapeHtml(item.exampleZh)}</p>` : ""}
+                                ${item.exampleZh
+                                    ? `<p class="text-xs text-emerald-300/95 leading-relaxed">${escapeHtml(item.exampleZh)}</p>`
+                                    : `<p class="text-[11px] text-slate-500">（尚未翻譯例句，可至「批次 / 匯出」點一鍵補齊）</p>`}
                             </div>` : ""}
                         </div>
 
                         <div class="lg:col-span-6 space-y-3">
+                            <div class="bg-slate-900/65 border border-slate-700/70 rounded-xl p-3 flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    ${item.imageUrl
+                                        ? `<img src="${escapeAttr(item.imageUrl)}" alt="${escapeAttr(item.word)}" loading="lazy" onerror="this.style.display='none'" class="w-16 h-16 rounded-lg object-cover border border-slate-600 shrink-0 bg-slate-800">`
+                                        : `<div class="w-14 h-14 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-xl shrink-0">🖼️</div>`}
+                                    <div class="min-w-0">
+                                        <div class="text-[11px] font-bold uppercase tracking-wider text-teal-300">🖼️ 單字與例句具象圖片記憶</div>
+                                        <p class="text-xs text-slate-300 truncate mt-0.5">${escapeHtml(item.exampleEn || item.word)}</p>
+                                        <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                                            <a href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.word + ' meaning illustration')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/40 text-teal-200 text-[11px] font-bold transition">🔍 Google 單字圖片</a>
+                                            ${item.exampleEn ? `<a href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.exampleEn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-[11px] font-semibold transition">🎬 例句情境圖</a>` : ""}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div>
                                 <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 mb-1.5">🔗 類似延伸 A｜某語意相同時可代換的單字（點按鈕直接加入詞庫）</div>
                                 ${synHtml ? `<div class="space-y-1.5">${synHtml}</div>` : `<p class="text-xs text-slate-500 bg-slate-900/40 rounded-lg px-3 py-2">暫無同義代換紀錄</p>`}
@@ -1243,13 +1420,9 @@
             result.synonyms = Array.from(synMap.values()).slice(0, 4);
 
             try {
-                const mainTrRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(cleanWord)}&langpair=en|zh-TW`);
-                if (mainTrRes.ok) {
-                    const j = await mainTrRes.json();
-                    const t = j?.responseData?.translatedText;
-                    if (t && t.toLowerCase() !== cleanWord.toLowerCase() && !t.includes("MYMEMORY WARNING")) {
-                        result.senses.push(`${result.pos ? `[${result.pos}] ` : ""}${t}`);
-                    }
+                const mainZh = await smartTranslateEnToZh(cleanWord);
+                if (mainZh) {
+                    result.senses.push(`${result.pos ? `[${result.pos}] ` : ""}${mainZh}`);
                 }
                 for (const itemDef of rawDefsByPos.slice(0, 2)) {
                     const dTrRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(itemDef.def)}&langpair=en|zh-TW`);
@@ -1262,12 +1435,8 @@
                     }
                 }
                 if (result.exampleEn) {
-                    const exRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(result.exampleEn)}&langpair=en|zh-TW`);
-                    if (exRes.ok) {
-                        const ej = await exRes.json();
-                        const et = ej?.responseData?.translatedText;
-                        if (et && !et.includes("MYMEMORY WARNING")) result.exampleZh = et;
-                    }
+                    const exZh = await smartTranslateEnToZh(result.exampleEn);
+                    if (exZh) result.exampleZh = exZh;
                 }
             } catch (e) {}
 
@@ -1286,6 +1455,8 @@
                     const prompt = `You are an English vocabulary coach for a Taiwanese learner.
 Analyze "${cleanWord}" and return STRICT JSON:
 {
+  "syllables": "word split by centered interpunct dots (·) for pronunciation, e.g. de·pre·ssion",
+  "etymology": "Traditional Chinese explanation of prefix/root/suffix origin to aid memory",
   "pos": "string (explicitly mark vt. 及物動詞, vi. 不及物動詞, n. 名詞, adj. 形容詞, adv. 副詞)",
   "transitivity": "Traditional Chinese explanation of vt. vs vi. and object usage",
   "enDefinition": "Clear English-English definition",
@@ -1309,8 +1480,12 @@ Analyze "${cleanWord}" and return STRICT JSON:
                         const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
                         if (txt) {
                             const parsed = JSON.parse(txt);
+                            const wikiImg = await fetchWikiImageForWord(cleanWord);
                             return normalizeItem({
                                 word: cleanWord,
+                                syllables: formatSyllableDots(parsed.syllables || splitEnglishSyllables(cleanWord)),
+                                etymology: parsed.etymology || inferFreeEtymology(cleanWord),
+                                imageUrl: wikiImg,
                                 pos: parsed.pos,
                                 transitivity: parsed.transitivity,
                                 enDefinition: parsed.enDefinition,
@@ -1326,11 +1501,17 @@ Analyze "${cleanWord}" and return STRICT JSON:
                 } catch (err) {}
             }
 
-            const autoData = await fetchDictionaryTranslateAndSynonyms(cleanWord, preloadedDictData);
+            const [autoData, wikiImg] = await Promise.all([
+                fetchDictionaryTranslateAndSynonyms(cleanWord, preloadedDictData),
+                fetchWikiImageForWord(cleanWord)
+            ]);
             return normalizeItem({
                 word: cleanWord,
+                syllables: splitEnglishSyllables(cleanWord),
+                etymology: inferFreeEtymology(cleanWord),
+                imageUrl: wikiImg,
                 pos: autoData.pos || "vt. / vi. / n. / adj.",
-                transitivity: (autoData.pos || "").includes("v.") ? "請搭配英英定義與例句判斷後方是否直接接受詞（vt.）或接介系詞（vi.）" : "",
+                transitivity: "",
                 enDefinition: autoData.enDefinition,
                 senses: autoData.senses,
                 synonyms: autoData.synonyms,
@@ -1699,9 +1880,245 @@ Analyze "${cleanWord}" and return STRICT JSON:
             showToast(`✨ 已加入「${word}」並同步雲端！`);
         }
 
+
+        // 免費翻譯雙引擎（Google Translate 公開端點優先 + MyMemory 備援），大幅減少原字吐回問題
+        async function smartTranslateEnToZh(text) {
+            const clean = String(text || "").trim();
+            if (!clean) return "";
+            try {
+                const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&q=${encodeURIComponent(clean)}`;
+                const gRes = await fetch(gUrl);
+                if (gRes.ok) {
+                    const gJson = await gRes.json();
+                    const translated = Array.isArray(gJson?.[0])
+                        ? gJson[0].map(seg => seg?.[0] || "").join("").trim()
+                        : "";
+                    if (translated && translated.toLowerCase() !== clean.toLowerCase()) {
+                        return translated;
+                    }
+                }
+            } catch (e) {}
+
+            try {
+                const mRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|zh-TW`);
+                if (mRes.ok) {
+                    const mJson = await mRes.json();
+                    const mt = mJson?.responseData?.translatedText;
+                    if (mt && mt.toLowerCase() !== clean.toLowerCase() && !mt.includes("MYMEMORY WARNING")) {
+                        return mt;
+                    }
+                }
+            } catch (e) {}
+            return "";
+        }
+
+        function isItemIncomplete(it) {
+            if (!it) return false;
+            const firstSense = (it.senses && it.senses[0]) ? String(it.senses[0]).trim() : "";
+            const noChineseSense = !firstSense || !/[\u4e00-\u9fa5]/.test(firstSense);
+            const missingExampleZh = Boolean(it.exampleEn && !it.exampleZh);
+            const missingSynZh = Array.isArray(it.synonyms) && it.synonyms.some(s => !s.nuance || s.nuance === "同義可代換詞" || !/[\u4e00-\u9fa5]/.test(s.nuance));
+            const missingEty = Boolean(getApiKey() && !it.etymology);
+            return noChineseSense || missingExampleZh || missingSynZh || missingEty;
+        }
+
+        function updateEnrichSummary() {
+            const el = document.getElementById("enrich-missing-summary");
+            if (!el) return;
+            const missingCount = items.filter(isItemIncomplete).length;
+            const hasKey = Boolean(getApiKey());
+            el.textContent = `目前共 ${items.length} 個單字，其中 ${missingCount} 個缺少完整中文或例句翻譯（模式：${hasKey ? "Gemini AI 批量精修，12 詞打包一次送出" : "免費雙引擎排隊補齊，建議填入 Gemini API Key 效果最佳"}）`;
+        }
+
+        async function editItemSenses(id, event) {
+            if (event) event.stopPropagation();
+            const found = items.find(it => it.id === id);
+            if (!found) return;
+            const current = (found.senses || []).join("；");
+            const nextVal = prompt(`編輯「${found.word}」的中文翻譯（可用全形分號「；」分隔多個詞義）：`, current);
+            if (nextVal === null) return;
+            const parts = nextVal.split(/[；;]/).map(s => s.trim()).filter(Boolean);
+            if (parts.length > 0) {
+                found.senses = parts;
+                renderList();
+                await upsertItemsCloud([found]);
+                showToast(`已更新「${found.word}」的中文翻譯並同步雲端！`);
+            }
+        }
+
+        // 打包多字一次呼叫 Gemini（省 Token 且單字更新過一次就不會重複消耗）
+        async function enrichBatchWithGemini(batchItems, apiKey) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const wordList = batchItems.map(it => ({
+                word: it.word,
+                existingExampleEn: it.exampleEn || "",
+                existingSynonyms: (it.synonyms || []).map(s => s.word)
+            }));
+
+            const prompt = `你是台灣英文老師，請為以下英文單字或片語補齊繁體中文資料。
+請回傳 STRICT JSON 陣列，順序與輸入完全一致，每個物件格式如下：
+{
+  "word": "原單字",
+  "syllables": "用置中圓點（·）分隔音節幫助發音記憶，例如 de·pre·ssion",
+  "etymology": "繁體中文說明該單字的字首/字根/字尾演變與字源故事（若無明顯字根則說明構詞來源）",
+  "pos": "詞性（明確標註 vt. / vi. / n. / adj. / adv. / phr.）",
+  "transitivity": "若為動詞，簡短用繁體中文說明及物/不及物與常見受格用法；非動詞填空字串",
+  "enDefinition": "精簡 1～2 句核心英英定義",
+  "senses": ["列出各詞性與主要詞義的繁體中文翻譯，前綴詞性如 [vt.] 拆除；摧毀"],
+  "phrasals": [{"phrase": "常見介系詞或慣用搭配", "meaning": "繁體中文意思"}],
+  "synonyms": [{"word": "可代換同義字（優先保留輸入的 existingSynonyms 並可補充）", "nuance": "該同義字的繁體中文翻譯與簡短語境差異"}],
+  "exampleEn": "若輸入已有 existingExampleEn 請沿用，否則造一句自然道地的英文例句",
+  "exampleZh": "exampleEn 的自然流暢繁體中文翻譯"
+}
+
+待處理清單：
+${JSON.stringify(wordList)}`;
+
+            const res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: { responseMimeType: "application/json" }
+                })
+            });
+            if (!res.ok) throw new Error("Gemini API 請求失敗 (" + res.status + ")");
+            const data = await res.json();
+            const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!txt) throw new Error("Gemini 未回傳內容");
+            return JSON.parse(txt);
+        }
+
+        async function enrichIncompleteWords(forceAll = false) {
+            const targets = forceAll ? [...items] : items.filter(isItemIncomplete);
+            if (targets.length === 0) {
+                showToast("太棒了！目前所有單字都已經有完整的中文與例句翻譯，無需消耗額度 🎉");
+                return;
+            }
+
+            const btn1 = document.getElementById("btn-enrich-missing");
+            const btn2 = document.getElementById("btn-enrich-all");
+            const progWrap = document.getElementById("enrich-progress-wrap");
+            const progBar = document.getElementById("enrich-progress-bar");
+            const progText = document.getElementById("enrich-progress-text");
+
+            btn1.disabled = true;
+            btn2.disabled = true;
+            progWrap.classList.remove("hidden");
+
+            const apiKey = getApiKey();
+            let updatedCount = 0;
+
+            try {
+                if (apiKey) {
+                    // 有 API Key：每 12 個單字打包成 1 次請求，既省 Token 又精準
+                    const CHUNK_SIZE = 12;
+                    for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+                        const chunk = targets.slice(i, i + CHUNK_SIZE);
+                        const pct = Math.round((i / targets.length) * 100);
+                        progBar.style.width = `${pct}%`;
+                        progText.textContent = `Gemini 批量精修中：第 ${i + 1}～${Math.min(i + CHUNK_SIZE, targets.length)} / ${targets.length} 詞...`;
+
+                        const enrichedList = await enrichBatchWithGemini(chunk, apiKey);
+                        const changedInChunk = [];
+
+                        if (Array.isArray(enrichedList)) {
+                            chunk.forEach((origItem, idx) => {
+                                const info = enrichedList.find(x => String(x.word || "").toLowerCase() === origItem.word.toLowerCase()) || enrichedList[idx];
+                                if (!info) return;
+                                if (info.syllables) origItem.syllables = formatSyllableDots(info.syllables);
+                                if (info.etymology) origItem.etymology = info.etymology;
+                                if (info.pos) origItem.pos = info.pos;
+                                if (typeof info.transitivity === "string") origItem.transitivity = info.transitivity;
+                                if (info.enDefinition) origItem.enDefinition = info.enDefinition;
+                                if (Array.isArray(info.senses) && info.senses.length > 0) origItem.senses = info.senses;
+                                if (Array.isArray(info.phrasals)) origItem.phrasals = getValidPhrasals(info.phrasals);
+                                if (Array.isArray(info.synonyms) && info.synonyms.length > 0) origItem.synonyms = info.synonyms;
+                                if (info.exampleEn) origItem.exampleEn = info.exampleEn;
+                                if (info.exampleZh) origItem.exampleZh = info.exampleZh;
+                                origItem.lookalikes = computeLookalikesForWord(origItem.word, origItem.lookalikes);
+                                changedInChunk.push(origItem);
+                                updatedCount++;
+                            });
+                        }
+
+                        for (const ci of changedInChunk) {
+                            if (!ci.imageUrl) {
+                                ci.imageUrl = await fetchWikiImageForWord(ci.word);
+                            }
+                        }
+                        if (changedInChunk.length > 0) {
+                            saveLocalCache();
+                            renderList();
+                            await upsertItemsCloud(changedInChunk);
+                        }
+                    }
+                } else {
+                    // 免金鑰模式：使用 Google Translate + MyMemory 雙引擎逐一慢速排隊補齊（每筆間隔 350ms 避免被擋）
+                    for (let i = 0; i < targets.length; i++) {
+                        const it = targets[i];
+                        const pct = Math.round(((i + 1) / targets.length) * 100);
+                        progBar.style.width = `${pct}%`;
+                        progText.textContent = `雙引擎免費補齊中（${i + 1} / ${targets.length}）：${it.word}`;
+
+                        let changed = false;
+                        const firstSense = (it.senses && it.senses[0]) ? String(it.senses[0]).trim() : "";
+                        if (!firstSense || !/[\u4e00-\u9fa5]/.test(firstSense)) {
+                            const zhMain = await smartTranslateEnToZh(it.word);
+                            if (zhMain) {
+                                it.senses = [`${it.pos ? `[${it.pos}] ` : ""}${zhMain}`];
+                                changed = true;
+                            }
+                        }
+                        if (it.exampleEn && !it.exampleZh) {
+                            const zhEx = await smartTranslateEnToZh(it.exampleEn);
+                            if (zhEx) {
+                                it.exampleZh = zhEx;
+                                changed = true;
+                            }
+                        }
+                        if (Array.isArray(it.synonyms)) {
+                            for (const s of it.synonyms) {
+                                if (!s.nuance || s.nuance === "同義可代換詞" || !/[\u4e00-\u9fa5]/.test(s.nuance)) {
+                                    const zhSyn = await smartTranslateEnToZh(s.word);
+                                    if (zhSyn) {
+                                        s.nuance = zhSyn;
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (changed) {
+                            updatedCount++;
+                            if (updatedCount % 5 === 0) {
+                                saveLocalCache();
+                                renderList();
+                            }
+                        }
+                        await new Promise(r => setTimeout(r, 320));
+                    }
+                    saveLocalCache();
+                    renderList();
+                    await upsertItemsCloud(targets);
+                }
+
+                progBar.style.width = "100%";
+                progText.textContent = `✅ 完成！共更新 ${updatedCount} 個單字並同步至雲端。`;
+                updateEnrichSummary();
+                showToast(`🎉 已補齊 ${updatedCount} 個單字的中文與例句翻譯並同步雲端！`);
+            } catch (err) {
+                progText.textContent = `⚠️ 中斷：${err?.message || "發生錯誤"}（已完成的進度已自動存檔）`;
+                showToast("補齊過程發生錯誤：" + (err?.message || ""));
+            } finally {
+                btn1.disabled = false;
+                btn2.disabled = false;
+            }
+        }
+
         function openBatchModal() {
             document.getElementById("batch-raw-input").value = "";
             document.getElementById("batch-spell-report").classList.add("hidden");
+            updateEnrichSummary();
             document.getElementById("batch-modal").classList.remove("hidden");
         }
         function closeBatchModal() {
@@ -1776,17 +2193,73 @@ ${raw}`;
 
             const lines = [...new Set(raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean))];
             const bad = [];
+            const validToFetch = [];
             let skipped = 0;
-            let done = 0;
-            for (const line of lines) {
-                done++;
-                btn.textContent = `檢查並加入中 ${done}/${lines.length}...`;
-                if (items.some(it => it.word.toLowerCase() === line.toLowerCase())) { skipped++; continue; }
-                const check = await verifySpellingAndSuggest(line);
-                if (!check.valid) { bad.push({ word: line, suggestions: check.suggestions }); continue; }
-                const entry = await generateRichEntry(line, check.dictData || null);
-                items.unshift(entry);
-                addedEntries.push(entry);
+
+            const candidateLines = lines.filter(line => {
+                if (items.some(it => it.word.toLowerCase() === line.toLowerCase())) {
+                    skipped++;
+                    return false;
+                }
+                return true;
+            });
+
+            for (let i = 0; i < candidateLines.length; i += 5) {
+                const slice = candidateLines.slice(i, i + 5);
+                btn.textContent = `快速驗證拼字 ${Math.min(i + 5, candidateLines.length)}/${candidateLines.length}...`;
+                const checks = await Promise.all(slice.map(async w => ({ word: w, res: await verifySpellingAndSuggest(w) })));
+                for (const c of checks) {
+                    if (!c.res.valid) bad.push({ word: c.word, suggestions: c.res.suggestions });
+                    else validToFetch.push(c);
+                }
+            }
+
+            const apiKey = getApiKey();
+            if (apiKey && validToFetch.length > 0) {
+                const PACK = 15;
+                for (let i = 0; i < validToFetch.length; i += PACK) {
+                    const packSlice = validToFetch.slice(i, i + PACK);
+                    btn.textContent = `AI 打包生成中 ${Math.min(i + PACK, validToFetch.length)}/${validToFetch.length}...`;
+                    const stubItems = packSlice.map(x => normalizeItem({ word: x.word }));
+                    try {
+                        const enriched = await enrichBatchWithGemini(stubItems, apiKey);
+                        for (let j = 0; j < packSlice.length; j++) {
+                            const w = packSlice[j].word;
+                            const info = (Array.isArray(enriched) && (enriched.find(e => String(e.word || "").toLowerCase() === w.toLowerCase()) || enriched[j])) || {};
+                            const wikiImg = await fetchWikiImageForWord(w);
+                            const entry = normalizeItem({
+                                word: w,
+                                syllables: formatSyllableDots(info.syllables || splitEnglishSyllables(w)),
+                                etymology: info.etymology || inferFreeEtymology(w),
+                                imageUrl: wikiImg,
+                                pos: info.pos || "詞彙",
+                                transitivity: info.transitivity || "",
+                                enDefinition: info.enDefinition || "",
+                                senses: Array.isArray(info.senses) && info.senses.length ? info.senses : [w],
+                                phrasals: info.phrasals || [],
+                                synonyms: info.synonyms || [],
+                                lookalikes: computeLookalikesForWord(w, []),
+                                exampleEn: info.exampleEn || "",
+                                exampleZh: info.exampleZh || ""
+                            });
+                            items.unshift(entry);
+                            addedEntries.push(entry);
+                        }
+                    } catch (err) {
+                        for (const x of packSlice) {
+                            const entry = await generateRichEntry(x.word, x.res.dictData || null);
+                            items.unshift(entry);
+                            addedEntries.push(entry);
+                        }
+                    }
+                }
+            } else {
+                for (let i = 0; i < validToFetch.length; i++) {
+                    btn.textContent = `查詢並加入中 ${i + 1}/${validToFetch.length}...`;
+                    const entry = await generateRichEntry(validToFetch[i].word, validToFetch[i].res.dictData || null);
+                    items.unshift(entry);
+                    addedEntries.push(entry);
+                }
             }
 
             updateDueBadge();
