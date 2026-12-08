@@ -1326,15 +1326,17 @@
                                 return `
                                 <div class="bg-slate-900/65 border border-slate-700/70 rounded-xl p-3 flex items-center justify-between gap-3">
                                     <div class="flex items-center gap-3 min-w-0">
-                                        <a href="${gImgUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="點擊開啟 Google 圖片搜尋" class="shrink-0 block">
+                                        <a href="${item.imageUrl ? escapeAttr(item.imageUrl) : gImgUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${item.imageUrl ? '點擊開啟原圖檢視' : '點擊開啟 Google 圖片搜尋'}" class="shrink-0 block group relative">
                                             ${item.imageUrl
-                                                ? `<img src="${escapeAttr(item.imageUrl)}" alt="${escapeAttr(item.word)}" loading="lazy" onerror="this.outerHTML='<div class=\'w-14 h-14 rounded-xl bg-gradient-to-br ${badge.bg} border border-slate-600/80 flex items-center justify-center text-2xl shadow-inner\'>${badge.emoji}</div>'" class="w-14 h-14 rounded-xl object-cover border border-slate-600 bg-white/95">`
-                                                : `<div class="w-14 h-14 rounded-xl bg-gradient-to-br ${badge.bg} border border-slate-600/80 flex items-center justify-center text-2xl shadow-inner">${badge.emoji}</div>`}
+                                                ? `<img src="${escapeAttr(item.imageUrl)}" alt="${escapeAttr(item.word)}" loading="lazy" onerror="this.outerHTML='<div class=\'w-16 h-16 rounded-xl bg-gradient-to-br ${badge.bg} border border-slate-600/80 flex items-center justify-center text-2xl shadow-inner\'>${badge.emoji}</div>'" class="w-16 h-16 rounded-xl object-cover border border-slate-500 bg-white/95 group-hover:scale-105 transition">`
+                                                : `<div class="w-16 h-16 rounded-xl bg-gradient-to-br ${badge.bg} border border-slate-600/80 flex items-center justify-center text-2xl shadow-inner">${badge.emoji}</div>`}
                                         </a>
                                         <div class="min-w-0">
                                             <div class="text-[11px] font-bold uppercase tracking-wider text-teal-300">🖼️ 單字具象縮圖記憶</div>
-                                            <div class="flex items-center gap-2 mt-1.5">
+                                            <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                 <a href="${gImgUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/40 text-teal-200 text-[11px] font-bold transition">🔍 Google 單字圖片</a>
+                                                <button type="button" onclick="promptCustomImageUrl('${item.id}', event)" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[11px] font-bold transition" title="在 Google 圖片按右鍵「複製圖片位址」後貼上即可永久顯示">📋 貼上圖片網址</button>
+                                                ${item.imageUrl ? `<button type="button" onclick="clearCustomImageUrl('${item.id}', event)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-500/20 border border-slate-700 text-slate-400 hover:text-rose-300 text-[11px] transition" title="移除目前縮圖">✕</button>` : ""}
                                             </div>
                                         </div>
                                     </div>
@@ -1984,6 +1986,51 @@ Analyze "${cleanWord}" and return STRICT JSON:
             const missingCount = items.filter(isItemIncomplete).length;
             const hasKey = Boolean(getApiKey());
             el.textContent = `目前共 ${items.length} 個單字，其中 ${missingCount} 個缺少完整中文或例句翻譯（模式：${hasKey ? "Gemini AI 批量精修，12 詞打包一次送出" : "免費雙引擎排隊補齊，建議填入 Gemini API Key 效果最佳"}）`;
+        }
+
+
+        async function promptCustomImageUrl(id, event) {
+            if (event) event.stopPropagation();
+            const found = items.find(it => it.id === id);
+            if (!found) return;
+
+            // 嘗試自動讀取剪貼簿（若使用者剛按過右鍵「複製圖片位址」，直接預填進輸入框）
+            let clipPrefill = found.imageUrl || "";
+            try {
+                if (navigator.clipboard && navigator.clipboard.readText) {
+                    const clip = (await navigator.clipboard.readText()).trim();
+                    if (/^https?:\/\//i.test(clip)) {
+                        clipPrefill = clip;
+                    }
+                }
+            } catch (e) {}
+
+            const inputUrl = prompt(
+                `請貼上「${found.word}」的圖片網址（在 Google 圖片按右鍵 → 複製圖片位址）：`,
+                clipPrefill
+            );
+            if (inputUrl === null) return;
+            const cleanUrl = inputUrl.trim();
+            if (!cleanUrl) return;
+            if (!/^https?:\/\//i.test(cleanUrl) && !cleanUrl.startsWith("data:image/")) {
+                showToast("⚠️ 請貼上以 http:// 或 https:// 開頭的圖片網址");
+                return;
+            }
+
+            found.imageUrl = cleanUrl;
+            renderList();
+            await upsertItemsCloud([found]);
+            showToast(`🖼️ 已儲存「${found.word}」的專屬圖片並同步雲端！`);
+        }
+
+        async function clearCustomImageUrl(id, event) {
+            if (event) event.stopPropagation();
+            const found = items.find(it => it.id === id);
+            if (!found) return;
+            found.imageUrl = "";
+            renderList();
+            await upsertItemsCloud([found]);
+            showToast(`已移除「${found.word}」的縮圖`);
         }
 
         async function editItemSenses(id, event) {
