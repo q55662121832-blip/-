@@ -558,20 +558,71 @@
             return hits.slice(0, 3).join(" ＋ ");
         }
 
+        const CONCEPT_EMOJI_RULES = [
+            { pat: /halv|half|split|divid|sever|cut|slice/, emoji: "✂️", bg: "from-rose-500/30 to-amber-500/30" },
+            { pat: /slump|plummet|collaps|declin|downturn|recess|depress|fall|drop/, emoji: "📉", bg: "from-rose-600/30 to-slate-700/40" },
+            { pat: /outperform|excel|trump|conquer|rise|soar|peak|prominent|ultimate/, emoji: "🏆", bg: "from-amber-400/30 to-orange-500/30" },
+            { pat: /deter|forbid|ban|prohibit|violat|caution|warn|dread|fright/, emoji: "🛑", bg: "from-red-500/30 to-rose-700/30" },
+            { pat: /contract|agree|deal|treaty|pact|patron|welfare/, emoji: "🤝", bg: "from-sky-500/30 to-indigo-500/30" },
+            { pat: /meteor|weather|storm|scorch|rain|dawn|dusk|soak|wet|soil|earth/, emoji: "🌦️", bg: "from-cyan-500/30 to-blue-600/30" },
+            { pat: /pharm|medic|drug|coma|dizzy|heal|cure/, emoji: "💊", bg: "from-emerald-500/30 to-teal-600/30" },
+            { pat: /pray|ritual|awe|sacred|worship/, emoji: "🙏", bg: "from-purple-500/30 to-indigo-600/30" },
+            { pat: /trail|path|way|pave|lead|guid|direct|explor|exile|refugee/, emoji: "🧭", bg: "from-teal-500/30 to-emerald-600/30" },
+            { pat: /rumor|legend|report|news|lecture|utter|insult|persuad|convinc|suggest|order/, emoji: "💬", bg: "from-sky-400/30 to-cyan-600/30" },
+            { pat: /predict|foretell|prospect|future|time/, emoji: "🔮", bg: "from-violet-500/30 to-fuchsia-600/30" },
+            { pat: /predator|swarm|breed|wildlife|animal/, emoji: "🦅", bg: "from-amber-600/30 to-stone-700/40" },
+            { pat: /demolish|wreck|ruin|destroy/, emoji: "🏚️", bg: "from-orange-600/30 to-red-700/30" },
+            { pat: /tailor|drape|clay|pattern|stationer|stitch|craft/, emoji: "🎨", bg: "from-pink-500/30 to-indigo-500/30" },
+            { pat: /doubt|skeptic|sceptic|suspicio|peculiar|puzzle/, emoji: "🧐", bg: "from-amber-500/30 to-yellow-600/30" },
+            { pat: /study|knowledg|acquir|obtain|diligenc|sensibl|thoughtful/, emoji: "💡", bg: "from-yellow-400/30 to-amber-500/30" }
+        ];
+
+        function getConceptVisualBadge(word, pos, senses) {
+            const hay = `${word || ""} ${(senses || []).join(" ")}`.toLowerCase();
+            for (const r of CONCEPT_EMOJI_RULES) {
+                if (r.pat.test(hay)) return { emoji: r.emoji, bg: r.bg };
+            }
+            const p = String(pos || "").toLowerCase();
+            if (p.includes("v")) return { emoji: "⚡", bg: "from-sky-500/25 to-indigo-500/25" };
+            if (p.includes("adj")) return { emoji: "✨", bg: "from-teal-500/25 to-cyan-500/25" };
+            if (p.includes("adv")) return { emoji: "🎯", bg: "from-amber-500/25 to-orange-500/25" };
+            if (p.includes("phr")) return { emoji: "🔗", bg: "from-purple-500/25 to-pink-500/25" };
+            return { emoji: "📘", bg: "from-slate-700/60 to-sky-900/40" };
+        }
+
         async function fetchWikiImageForWord(word) {
             const clean = String(word || "").trim();
             if (!clean) return "";
             const queryTerm = clean.split(/\s+/).slice(0, 2).join(" ");
             try {
-                const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(queryTerm)}&gsrlimit=1&prop=pageimages&pithumbsize=360&format=json&origin=*`;
+                // 第一層：查 Wikipedia 條目縮圖
+                const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(queryTerm)}&gsrlimit=2&prop=pageimages&pithumbsize=320&format=json&origin=*`;
                 const res = await fetch(url);
                 if (res.ok) {
                     const data = await res.json();
                     const pages = data?.query?.pages;
                     if (pages) {
-                        const firstKey = Object.keys(pages)[0];
-                        const thumb = pages[firstKey]?.thumbnail?.source;
-                        if (thumb) return thumb;
+                        for (const k of Object.keys(pages)) {
+                            const thumb = pages[k]?.thumbnail?.source;
+                            if (thumb && !thumb.toLowerCase().endsWith(".tif") && !thumb.toLowerCase().endsWith(".tiff")) {
+                                return thumb;
+                            }
+                        }
+                    }
+                }
+                // 第二層：查 Wikimedia Commons 圖庫（涵蓋動詞/動作/概念示意圖如 halve、contract）
+                const cUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=filetype:bitmap|drawing+${encodeURIComponent(queryTerm)}&gsrnamespace=6&gsrlimit=3&prop=imageinfo&iiprop=url&iiurlwidth=320&format=json&origin=*`;
+                const cRes = await fetch(cUrl);
+                if (cRes.ok) {
+                    const cData = await cRes.json();
+                    const cPages = cData?.query?.pages;
+                    if (cPages) {
+                        for (const k of Object.keys(cPages)) {
+                            const thumb = cPages[k]?.imageinfo?.[0]?.thumburl || cPages[k]?.imageinfo?.[0]?.url;
+                            if (thumb && /\.(jpg|jpeg|png|webp|svg)/i.test(thumb)) {
+                                return thumb;
+                            }
+                        }
                     }
                 }
             } catch (e) {}
@@ -1269,21 +1320,26 @@
                         </div>
 
                         <div class="lg:col-span-6 space-y-3">
-                            <div class="bg-slate-900/65 border border-slate-700/70 rounded-xl p-3 flex items-center justify-between gap-3">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    ${item.imageUrl
-                                        ? `<img src="${escapeAttr(item.imageUrl)}" alt="${escapeAttr(item.word)}" loading="lazy" onerror="this.style.display='none'" class="w-16 h-16 rounded-lg object-cover border border-slate-600 shrink-0 bg-slate-800">`
-                                        : `<div class="w-14 h-14 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-xl shrink-0">🖼️</div>`}
-                                    <div class="min-w-0">
-                                        <div class="text-[11px] font-bold uppercase tracking-wider text-teal-300">🖼️ 單字與例句具象圖片記憶</div>
-                                        <p class="text-xs text-slate-300 truncate mt-0.5">${escapeHtml(item.exampleEn || item.word)}</p>
-                                        <div class="flex flex-wrap items-center gap-2 mt-1.5">
-                                            <a href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.word + ' meaning illustration')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/40 text-teal-200 text-[11px] font-bold transition">🔍 Google 單字圖片</a>
-                                            ${item.exampleEn ? `<a href="https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.exampleEn)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-[11px] font-semibold transition">🎬 例句情境圖</a>` : ""}
+                            ${(() => {
+                                const badge = getConceptVisualBadge(item.word, item.pos, item.senses);
+                                const gImgUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.word + " meaning illustration")}`;
+                                return `
+                                <div class="bg-slate-900/65 border border-slate-700/70 rounded-xl p-3 flex items-center justify-between gap-3">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <a href="${gImgUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="點擊開啟 Google 圖片搜尋" class="shrink-0 block">
+                                            ${item.imageUrl
+                                                ? `<img src="${escapeAttr(item.imageUrl)}" alt="${escapeAttr(item.word)}" loading="lazy" onerror="this.outerHTML='<div class=\'w-14 h-14 rounded-xl bg-gradient-to-br ${badge.bg} border border-slate-600/80 flex items-center justify-center text-2xl shadow-inner\'>${badge.emoji}</div>'" class="w-14 h-14 rounded-xl object-cover border border-slate-600 bg-white/95">`
+                                                : `<div class="w-14 h-14 rounded-xl bg-gradient-to-br ${badge.bg} border border-slate-600/80 flex items-center justify-center text-2xl shadow-inner">${badge.emoji}</div>`}
+                                        </a>
+                                        <div class="min-w-0">
+                                            <div class="text-[11px] font-bold uppercase tracking-wider text-teal-300">🖼️ 單字具象縮圖記憶</div>
+                                            <div class="flex items-center gap-2 mt-1.5">
+                                                <a href="${gImgUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/40 text-teal-200 text-[11px] font-bold transition">🔍 Google 單字圖片</a>
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
-                            </div>
+                                </div>`;
+                            })()}
 
                             <div>
                                 <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 mb-1.5">🔗 類似延伸 A｜某語意相同時可代換的單字（點按鈕直接加入詞庫）</div>
@@ -2086,6 +2142,13 @@ ${JSON.stringify(wordList)}`;
                                         changed = true;
                                     }
                                 }
+                            }
+                        }
+                        if (!it.imageUrl) {
+                            const wImg = await fetchWikiImageForWord(it.word);
+                            if (wImg) {
+                                it.imageUrl = wImg;
+                                changed = true;
                             }
                         }
                         if (changed) {
