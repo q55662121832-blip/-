@@ -465,6 +465,17 @@
         // ==========================================
         // 音節拆解（de·pre·ssion）、免費字根字源與 Wikipedia 具象圖片（零 Token 消耗）
         // ==========================================
+
+        function stripHtmlNoise(text) {
+            return String(text || "")
+                .replace(/<[^>]*>/g, " ")
+                .replace(/&nbsp;/gi, " ")
+                .replace(/&quot;/gi, '"')
+                .replace(/&amp;/gi, "&")
+                .replace(/\s+/g, " ")
+                .trim();
+        }
+
         function formatSyllableDots(text) {
             return String(text || "").replace(/\./g, "·").replace(/·{2,}/g, "·").replace(/^·|·$/g, "");
         }
@@ -545,6 +556,43 @@
             { pat: /therm|meteor/, desc: "字根 meteor（高空、大氣現象）" },
             { pat: /pharm/, desc: "字根 pharm（藥物、製藥）" }
         ];
+
+
+        function inferFreeWordForms(word, pos) {
+            const clean = String(word || "").trim().toLowerCase();
+            if (!clean || clean.includes(" ") || clean.length < 3) return [];
+            const p = String(pos || "").toLowerCase();
+            const forms = [];
+
+            if (p.includes("v")) {
+                let past = clean + "ed";
+                let ing = clean + "ing";
+                if (clean.endsWith("e")) {
+                    past = clean + "d";
+                    ing = clean.slice(0, -1) + "ing";
+                } else if (/[^aeiou]y$/.test(clean)) {
+                    past = clean.slice(0, -1) + "ied";
+                    ing = clean + "ing";
+                }
+                forms.push({ form: `${past} / ${ing}`, pos: "動詞變化", meaning: "過去式 / 現在分詞" });
+            }
+
+            if (clean.endsWith("ate") && clean.length > 5) {
+                forms.push({ form: clean.slice(0, -1) + "ion", pos: "n.", meaning: "名詞形態（-ation）" });
+                forms.push({ form: clean.slice(0, -1) + "ive", pos: "adj.", meaning: "形容詞形態（-ative）" });
+            } else if (clean.endsWith("tion") || clean.endsWith("sion")) {
+                forms.push({ form: clean.replace(/(tion|sion)$/, "te"), pos: "v.", meaning: "動詞原形推估" });
+            } else if (clean.endsWith("ous") && clean.length > 5) {
+                forms.push({ form: clean + "ly", pos: "adv.", meaning: "副詞形態（-ly）" });
+                forms.push({ form: clean + "ness", pos: "n.", meaning: "名詞形態（-ness）" });
+            } else if (clean.endsWith("able") || clean.endsWith("ible")) {
+                forms.push({ form: clean.slice(0, -2) + "ility", pos: "n.", meaning: "名詞形態（-ability）" });
+            } else if (p.includes("adj")) {
+                forms.push({ form: clean + "ly", pos: "adv.", meaning: "副詞形態（-ly）" });
+                forms.push({ form: clean + "ness", pos: "n.", meaning: "名詞形態（-ness）" });
+            }
+            return forms.slice(0, 4);
+        }
 
         function inferFreeEtymology(word) {
             const clean = String(word || "").trim().toLowerCase();
@@ -756,21 +804,29 @@
 
         function normalizeItem(it) {
             const w = it.word || "";
+            const cleanSyns = Array.isArray(it.synonyms)
+                ? it.synonyms.map(s => ({
+                    word: stripHtmlNoise(s.word || ""),
+                    nuance: stripHtmlNoise(s.nuance || "")
+                })).filter(s => s.word)
+                : [];
             return {
                 id: it.id || ("w-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6)),
                 word: w,
                 syllables: formatSyllableDots(it.syllables || splitEnglishSyllables(w)),
-                etymology: it.etymology || "",
+                etymology: stripHtmlNoise(it.etymology || ""),
                 imageUrl: it.imageUrl || "",
                 pos: it.pos || "",
-                transitivity: it.transitivity || "",
-                enDefinition: it.enDefinition || "",
-                senses: Array.isArray(it.senses) ? it.senses : [],
-                synonyms: Array.isArray(it.synonyms) ? it.synonyms : [],
+                transitivity: stripHtmlNoise(it.transitivity || ""),
+                enDefinition: stripHtmlNoise(it.enDefinition || ""),
+                enDefinitionZh: stripHtmlNoise(it.enDefinitionZh || ""),
+                wordForms: Array.isArray(it.wordForms) ? it.wordForms : [],
+                senses: Array.isArray(it.senses) ? it.senses.map(s => stripHtmlNoise(s)) : [],
+                synonyms: cleanSyns,
                 lookalikes: Array.isArray(it.lookalikes) ? it.lookalikes : [],
                 phrasals: getValidPhrasals(it.phrasals),
-                exampleEn: it.exampleEn || "",
-                exampleZh: it.exampleZh || "",
+                exampleEn: stripHtmlNoise(it.exampleEn || ""),
+                exampleZh: stripHtmlNoise(it.exampleZh || ""),
                 mastered: Boolean(it.mastered),
                 quizStreak: Number(it.quizStreak || 0),
                 nextReviewAt: Number(it.nextReviewAt || 0)
@@ -815,6 +871,8 @@
                         imageUrl: it.imageUrl || "",
                         transitivity: it.transitivity || "",
                         enDefinition: it.enDefinition || "",
+                        enDefinitionZh: it.enDefinitionZh || "",
+                        wordForms: it.wordForms || [],
                         synonyms: it.synonyms || [],
                         lookalikes: it.lookalikes || [],
                         quizStreak: it.quizStreak || 0,
@@ -872,6 +930,8 @@
                             pos: ci.pos || localPrev.pos || "",
                             transitivity: ci.transitivity || meta.transitivity || localPrev.transitivity || "",
                             enDefinition: ci.en_definition || meta.enDefinition || localPrev.enDefinition || "",
+                            enDefinitionZh: meta.enDefinitionZh || localPrev.enDefinitionZh || "",
+                            wordForms: meta.wordForms || localPrev.wordForms || [],
                             synonyms: meta.synonyms || localPrev.synonyms || [],
                             lookalikes: meta.lookalikes || localPrev.lookalikes || [],
                             senses: Array.isArray(ci.senses) ? ci.senses : [],
@@ -1283,16 +1343,25 @@
                                 <ul class="space-y-1">${sensesListHtml}</ul>
                             </div>` : ""}
 
-                            ${item.enDefinition ? `
-                            <div class="bg-cyan-950/40 border border-cyan-500/30 rounded-xl p-3 space-y-1.5">
-                                <div class="flex items-center justify-between">
-                                    <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">2. 英英解釋（English Definition）</span>
-                                    <button type="button" onclick="speakWord('${escapeAttr(item.enDefinition)}', event)" class="text-[11px] text-cyan-300 hover:underline">朗讀英英</button>
-                                </div>
-                                <ul class="space-y-1 text-xs sm:text-sm text-cyan-50 leading-relaxed list-disc pl-4">
-                                    ${item.enDefinition.split(" | ").slice(0, 3).map(d => `<li>${escapeHtml(d)}</li>`).join("")}
-                                </ul>
-                            </div>` : ""}
+                            ${item.enDefinition ? (() => {
+                                const enParts = item.enDefinition.split(" | ").slice(0, 3);
+                                const zhParts = (item.enDefinitionZh || "").split(" | ");
+                                return `
+                                <div class="bg-cyan-950/40 border border-cyan-500/30 rounded-xl p-3 space-y-2">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">2. 英英解釋 ＋ 中文對照翻譯</span>
+                                        <button type="button" onclick="speakWord('${escapeAttr(item.enDefinition)}', event)" class="text-[11px] text-cyan-300 hover:underline">朗讀英英</button>
+                                    </div>
+                                    <ul class="space-y-2 text-xs sm:text-sm leading-relaxed">
+                                        ${enParts.map((d, dIdx) => `
+                                            <li class="border-l-2 border-cyan-500/50 pl-2.5">
+                                                <p class="text-cyan-50">${escapeHtml(d)}</p>
+                                                ${zhParts[dIdx] ? `<p class="text-xs text-emerald-300/95 mt-0.5">↳ ${escapeHtml(zhParts[dIdx])}</p>` : ""}
+                                            </li>
+                                        `).join("")}
+                                    </ul>
+                                </div>`;
+                            })() : ""}
 
                             ${(hasPhrasals || (item.transitivity && !item.transitivity.includes("請搭配英英定義與例句判斷"))) ? `
                             <div class="bg-amber-950/20 border border-amber-500/25 rounded-xl p-3 space-y-2">
@@ -1301,11 +1370,19 @@
                                 ${hasPhrasals ? `<div class="flex flex-wrap gap-1.5">${phrasalChips}</div>` : ""}
                             </div>` : ""}
 
-                            ${(item.etymology || inferFreeEtymology(item.word)) ? `
-                            <div class="bg-purple-950/35 border border-purple-500/30 rounded-xl p-3 space-y-1">
-                                <div class="text-[11px] font-bold uppercase tracking-wider text-purple-300">🧬 字根字源追本溯源（Etymology & Roots）</div>
-                                <p class="text-xs sm:text-sm text-purple-100 leading-relaxed">${escapeHtml(item.etymology || inferFreeEtymology(item.word))}</p>
-                            </div>` : ""}
+                            ${(() => {
+                                const etyText = item.etymology || inferFreeEtymology(item.word);
+                                const gEtyUrl = `https://www.google.com/search?q=${encodeURIComponent(item.word + " 字根")}`;
+                                if (!etyText) return "";
+                                return `
+                                <div class="bg-purple-950/35 border border-purple-500/30 rounded-xl p-3 space-y-1.5">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-purple-300">🧬 字根字源拆解（追本溯源記憶）</span>
+                                        <a href="${gEtyUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-[11px] text-purple-300 hover:text-purple-100 underline shrink-0">🔍 Google 字根詳解 ↗</a>
+                                    </div>
+                                    <p class="text-xs sm:text-sm text-purple-100 leading-relaxed">${escapeHtml(etyText)}</p>
+                                </div>`;
+                            })()}
 
                             ${(item.exampleEn || item.exampleZh) ? `
                             <div class="bg-slate-900/75 rounded-xl p-3 border border-slate-700/60 space-y-1.5">
@@ -1343,15 +1420,69 @@
                                 </div>`;
                             })()}
 
-                            <div>
-                                <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 mb-1.5">🔗 類似延伸 A｜某語意相同時可代換的單字（點按鈕直接加入詞庫）</div>
-                                ${synHtml ? `<div class="space-y-1.5">${synHtml}</div>` : `<p class="text-xs text-slate-500 bg-slate-900/40 rounded-lg px-3 py-2">暫無同義代換紀錄</p>`}
-                            </div>
+                            ${(() => {
+                                const formsList = (Array.isArray(item.wordForms) && item.wordForms.length > 0)
+                                    ? item.wordForms
+                                    : inferFreeWordForms(item.word, item.pos);
+                                if (!formsList || formsList.length === 0) return "";
+                                return `
+                                <div class="bg-slate-900/65 border border-slate-700/70 rounded-xl p-3 space-y-2">
+                                    <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">🔄 形態變化與動詞三態（同源派生延伸）</div>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        ${formsList.map(wf => {
+                                            const cleanForm = stripHtmlNoise(wf.form || "");
+                                            const singleWord = cleanForm.split("/")[0].trim();
+                                            const inLib = existingSet.has(singleWord.toLowerCase());
+                                            return `
+                                            <div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/30 text-xs">
+                                                <strong class="text-amber-200 font-bold">${escapeHtml(cleanForm)}</strong>
+                                                <span class="text-[11px] text-slate-400">${escapeHtml(wf.pos || "")} ${escapeHtml(wf.meaning || "")}</span>
+                                                ${!cleanForm.includes("/") ? `<button type="button" onclick="quickExtendWord('${escapeAttr(singleWord)}', event)" class="ml-1 px-1.5 py-0.2 rounded text-[10px] font-bold ${inLib ? 'bg-slate-700 text-sky-300' : 'bg-amber-500/25 hover:bg-amber-500 text-amber-100 hover:text-slate-950'} transition">${inLib ? '已收錄' : '＋'}</button>` : ""}
+                                            </div>`;
+                                        }).join("")}
+                                    </div>
+                                </div>`;
+                            })()}
 
-                            <div>
-                                <div class="text-[11px] font-bold uppercase tracking-wider text-rose-300 mb-1.5">⚠️ 類似延伸 B｜差 1～2 個英文字母的形近字（點按鈕直接加入詞庫）</div>
-                                ${lookalikeHtml ? `<div class="space-y-1.5">${lookalikeHtml}</div>` : `<p class="text-xs text-slate-500 bg-slate-900/40 rounded-lg px-3 py-2">目前無差 1～2 個字母的易混淆字</p>`}
-                            </div>
+                            ${(() => {
+                                const gTransUrl = `https://translate.google.com/?sl=en&tl=zh-TW&text=${encodeURIComponent(item.word)}&op=translate`;
+                                const groups = new Map();
+                                synList.forEach(s => {
+                                    const wClean = stripHtmlNoise(s.word);
+                                    if (!wClean) return;
+                                    const libIt = items.find(it => it.word.toLowerCase() === wClean.toLowerCase());
+                                    let zhGroup = stripHtmlNoise(s.nuance);
+                                    if ((!zhGroup || zhGroup === "同義可代換詞") && libIt && libIt.senses?.[0]) {
+                                        zhGroup = stripHtmlNoise(libIt.senses[0]).replace(/^\[[^\]]+\]\s*/, "");
+                                    }
+                                    zhGroup = zhGroup || "相關同義字";
+                                    if (!groups.has(zhGroup)) groups.set(zhGroup, []);
+                                    groups.get(zhGroup).push({ word: wClean, inLib: Boolean(libIt) });
+                                });
+
+                                return `
+                                <div class="bg-slate-900/65 border border-slate-700/70 rounded-xl p-3 space-y-2.5">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-300">📖 Google 字典式同義詞（點擊單字直接收錄／查看）</span>
+                                        <a href="${gTransUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="text-[11px] text-indigo-300 hover:text-indigo-100 underline shrink-0">↗ Google 翻譯字典</a>
+                                    </div>
+                                    ${groups.size > 0
+                                        ? Array.from(groups.entries()).map(([zhLabel, wordChips]) => `
+                                            <div class="border-b border-slate-800/80 last:border-b-0 pb-2 last:pb-0 space-y-1.5">
+                                                <div class="text-xs sm:text-sm font-bold text-slate-100">${escapeHtml(zhLabel)}</div>
+                                                <div class="flex flex-wrap gap-1.5">
+                                                    ${wordChips.map(wc => `
+                                                        <button type="button" onclick="quickExtendWord('${escapeAttr(wc.word)}', event)" title="${wc.inLib ? '點擊展開此詞卡' : '點擊自動查詢並加入詞庫'}" class="px-2.5 py-1 rounded-full text-xs font-semibold border transition inline-flex items-center gap-1 ${wc.inLib ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30' : 'bg-slate-800 hover:bg-indigo-500/30 border-slate-600 hover:border-indigo-400/50 text-slate-200'}">
+                                                            <span>${escapeHtml(wc.word)}</span>
+                                                            <span class="text-[10px] opacity-75">${wc.inLib ? '↗' : '＋'}</span>
+                                                        </button>
+                                                    `).join("")}
+                                                </div>
+                                            </div>
+                                        `).join("")
+                                        : `<p class="text-xs text-slate-500">暫無同義代換詞，可點右上角開啟 Google 翻譯字典查看</p>`}
+                                </div>`;
+                            })()}
                         </div>
                     </div>` : ""}
                 </article>`;
@@ -1482,15 +1613,18 @@
                 if (mainZh) {
                     result.senses.push(`${result.pos ? `[${result.pos}] ` : ""}${mainZh}`);
                 }
-                for (const itemDef of rawDefsByPos.slice(0, 2)) {
-                    const dTrRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(itemDef.def)}&langpair=en|zh-TW`);
-                    if (dTrRes.ok) {
-                        const dj = await dTrRes.json();
-                        const dt = dj?.responseData?.translatedText;
-                        if (dt && !dt.includes("MYMEMORY WARNING")) {
+                const defZhLines = [];
+                for (const itemDef of rawDefsByPos.slice(0, 3)) {
+                    const dt = await smartTranslateEnToZh(itemDef.def);
+                    if (dt) {
+                        defZhLines.push(`(${itemDef.shortPos}) ${dt}`);
+                        if (result.senses.length < 3) {
                             result.senses.push(`[${itemDef.shortPos}] ${dt}`);
                         }
                     }
+                }
+                if (defZhLines.length > 0) {
+                    result.enDefinitionZh = defZhLines.join(" | ");
                 }
                 if (result.exampleEn) {
                     const exZh = await smartTranslateEnToZh(result.exampleEn);
@@ -1517,11 +1651,12 @@ Analyze "${cleanWord}" and return STRICT JSON:
   "etymology": "Traditional Chinese explanation of prefix/root/suffix origin to aid memory",
   "pos": "string (explicitly mark vt. 及物動詞, vi. 不及物動詞, n. 名詞, adj. 形容詞, adv. 副詞)",
   "transitivity": "Traditional Chinese explanation of vt. vs vi. and object usage",
-  "enDefinition": "Clear English-English definition",
+  "enDefinition": "Clear English-English definition (1-3 core senses separated by ' | ')",
+  "enDefinitionZh": "Traditional Chinese translation matching each sense of enDefinition (separated by ' | ')",
+  "wordForms": [{"form": "inflected or derived word form (e.g. verb 3 forms past/p.p., or removing -ate to noun/adj)", "pos": "變化說明（如 動詞三態 / n. 名詞 / adj. 形容詞 / adv. 副詞）", "meaning": "繁體中文意思"}],
   "senses": ["List Traditional Chinese translations across ALL parts of speech and different meanings, prefixed with [pos]"],
   "phrasals": [{"phrase": "preposition collocation or idiom", "meaning": "Traditional Chinese meaning"}],
-  "synonyms": [{"word": "synonym interchangeable in a specific sense", "nuance": "該同義字的繁體中文翻譯（含簡短可代換語境）"}],
-  "lookalikes": [{"word": "word differing by 1-2 letters", "diff": "差 1 字 or 差 2 字", "meaning": "pos + Traditional Chinese meaning"}],
+  "synonyms": [{"word": "synonym word", "nuance": "對應的核心繁體中文義（如：內容、安、滿意的，方便依中文義分組）"}],
   "exampleEn": "natural English example sentence",
   "exampleZh": "Traditional Chinese translation"
 }`;
@@ -1547,9 +1682,11 @@ Analyze "${cleanWord}" and return STRICT JSON:
                                 pos: parsed.pos,
                                 transitivity: parsed.transitivity,
                                 enDefinition: parsed.enDefinition,
+                                enDefinitionZh: parsed.enDefinitionZh || "",
+                                wordForms: Array.isArray(parsed.wordForms) ? parsed.wordForms : inferFreeWordForms(cleanWord, parsed.pos),
                                 senses: parsed.senses,
                                 synonyms: parsed.synonyms,
-                                lookalikes: computeLookalikesForWord(cleanWord, parsed.lookalikes),
+                                lookalikes: [],
                                 phrasals: parsed.phrasals,
                                 exampleEn: parsed.exampleEn,
                                 exampleZh: parsed.exampleZh
@@ -1951,8 +2088,9 @@ Analyze "${cleanWord}" and return STRICT JSON:
                     const translated = Array.isArray(gJson?.[0])
                         ? gJson[0].map(seg => seg?.[0] || "").join("").trim()
                         : "";
-                    if (translated && translated.toLowerCase() !== clean.toLowerCase()) {
-                        return translated;
+                    const cleanT = stripHtmlNoise(translated);
+                    if (cleanT && cleanT.toLowerCase() !== clean.toLowerCase()) {
+                        return cleanT;
                     }
                 }
             } catch (e) {}
@@ -1962,8 +2100,9 @@ Analyze "${cleanWord}" and return STRICT JSON:
                 if (mRes.ok) {
                     const mJson = await mRes.json();
                     const mt = mJson?.responseData?.translatedText;
-                    if (mt && mt.toLowerCase() !== clean.toLowerCase() && !mt.includes("MYMEMORY WARNING")) {
-                        return mt;
+                    const cleanMt = stripHtmlNoise(mt);
+                    if (cleanMt && cleanMt.toLowerCase() !== clean.toLowerCase() && !cleanMt.includes("MYMEMORY WARNING")) {
+                        return cleanMt;
                     }
                 }
             } catch (e) {}
@@ -1975,9 +2114,10 @@ Analyze "${cleanWord}" and return STRICT JSON:
             const firstSense = (it.senses && it.senses[0]) ? String(it.senses[0]).trim() : "";
             const noChineseSense = !firstSense || !/[\u4e00-\u9fa5]/.test(firstSense);
             const missingExampleZh = Boolean(it.exampleEn && !it.exampleZh);
+            const missingDefZh = Boolean(it.enDefinition && !it.enDefinitionZh);
             const missingSynZh = Array.isArray(it.synonyms) && it.synonyms.some(s => !s.nuance || s.nuance === "同義可代換詞" || !/[\u4e00-\u9fa5]/.test(s.nuance));
-            const missingEty = Boolean(getApiKey() && !it.etymology);
-            return noChineseSense || missingExampleZh || missingSynZh || missingEty;
+            const missingEty = Boolean(getApiKey() && (!it.etymology || !Array.isArray(it.wordForms) || it.wordForms.length === 0));
+            return noChineseSense || missingExampleZh || missingDefZh || missingSynZh || missingEty;
         }
 
         function updateEnrichSummary() {
@@ -2066,10 +2206,12 @@ Analyze "${cleanWord}" and return STRICT JSON:
   "etymology": "繁體中文說明該單字的字首/字根/字尾演變與字源故事（若無明顯字根則說明構詞來源）",
   "pos": "詞性（明確標註 vt. / vi. / n. / adj. / adv. / phr.）",
   "transitivity": "若為動詞，簡短用繁體中文說明及物/不及物與常見受格用法；非動詞填空字串",
-  "enDefinition": "精簡 1～2 句核心英英定義",
+  "enDefinition": "精簡 1～3 句核心英英定義（多義請用 ' | ' 分隔）",
+  "enDefinitionZh": "對應 enDefinition 每一條英英定義的繁體中文翻譯（同樣用 ' | ' 分隔）",
+  "wordForms": [{"form": "該單字的動詞三態（過去式/過去分詞）或同源詞性變化（如去 -ate 變名詞/形容詞/副詞）", "pos": "變化類別（如 動詞三態 / n. / adj. / adv.）", "meaning": "繁體中文意思"}],
   "senses": ["列出各詞性與主要詞義的繁體中文翻譯，前綴詞性如 [vt.] 拆除；摧毀"],
   "phrasals": [{"phrase": "常見介系詞或慣用搭配", "meaning": "繁體中文意思"}],
-  "synonyms": [{"word": "可代換同義字（優先保留輸入的 existingSynonyms 並可補充）", "nuance": "該同義字的繁體中文翻譯與簡短語境差異"}],
+  "synonyms": [{"word": "可代換同義字（優先保留輸入的 existingSynonyms 並可補充）", "nuance": "對應的核心繁體中文義（如：內容、安、滿意的）"}],
   "exampleEn": "若輸入已有 existingExampleEn 請沿用，否則造一句自然道地的英文例句",
   "exampleZh": "exampleEn 的自然流暢繁體中文翻譯"
 }
@@ -2134,6 +2276,8 @@ ${JSON.stringify(wordList)}`;
                                 if (info.pos) origItem.pos = info.pos;
                                 if (typeof info.transitivity === "string") origItem.transitivity = info.transitivity;
                                 if (info.enDefinition) origItem.enDefinition = info.enDefinition;
+                                if (info.enDefinitionZh) origItem.enDefinitionZh = info.enDefinitionZh;
+                                if (Array.isArray(info.wordForms) && info.wordForms.length > 0) origItem.wordForms = info.wordForms;
                                 if (Array.isArray(info.senses) && info.senses.length > 0) origItem.senses = info.senses;
                                 if (Array.isArray(info.phrasals)) origItem.phrasals = getValidPhrasals(info.phrasals);
                                 if (Array.isArray(info.synonyms) && info.synonyms.length > 0) origItem.synonyms = info.synonyms;
@@ -2170,6 +2314,18 @@ ${JSON.stringify(wordList)}`;
                             const zhMain = await smartTranslateEnToZh(it.word);
                             if (zhMain) {
                                 it.senses = [`${it.pos ? `[${it.pos}] ` : ""}${zhMain}`];
+                                changed = true;
+                            }
+                        }
+                        if (it.enDefinition && !it.enDefinitionZh) {
+                            const parts = it.enDefinition.split(" | ").slice(0, 3);
+                            const translatedParts = [];
+                            for (const p of parts) {
+                                const zhP = await smartTranslateEnToZh(p);
+                                if (zhP) translatedParts.push(zhP);
+                            }
+                            if (translatedParts.length > 0) {
+                                it.enDefinitionZh = translatedParts.join(" | ");
                                 changed = true;
                             }
                         }
